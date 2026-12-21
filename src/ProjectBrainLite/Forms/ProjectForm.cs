@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Drawing;
 using System.Windows.Forms;
 using DevExpress.XtraEditors;
+using DevExpress.XtraEditors.Controls;
 using ProjectBrainLite.Models;
 
 namespace ProjectBrainLite.Forms;
@@ -46,55 +47,61 @@ public class ProjectForm : XtraForm
             }
             : new Project();
 
-        Text = isEditMode ? "Proje Düzenle" : "Yeni Proje";
+        string title = isEditMode ? "Proje Düzenle" : "Yeni Proje";
+        Text = title;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(540, 390);
+        ClientSize = new Size(580, 390);
+        BackColor = UiTheme.SurfaceWhite;
 
-        var rootPanel = new PanelControl
+        PanelControl banner = UiTheme.CreateDialogBanner(title, UiTheme.CreateIcon("doc", Color.White, 20));
+
+        var contentPanel = new PanelControl
         {
             Dock = DockStyle.Fill,
-            BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder,
-            Padding = new Padding(16)
+            BorderStyle = BorderStyles.NoBorder,
+            Padding = new Padding(22, 18, 22, 18)
         };
+        contentPanel.Appearance.BackColor = UiTheme.SurfaceWhite;
+        contentPanel.Appearance.Options.UseBackColor = true;
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 9
+            ColumnCount = 2,
+            RowCount = 5,
+            BackColor = UiTheme.SurfaceWhite
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
 
         _nameEdit = new TextEdit
         {
             Name = "txtProjectName",
             Dock = DockStyle.Fill,
             Text = _workingProject.Name,
-            Margin = new Padding(0, 2, 0, 10)
+            Margin = new Padding(0, 3, 0, 7)
         };
-        _nameEdit.Properties.NullValuePrompt = "Örn: Project Brain Lite";
+        _nameEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
+        _nameEdit.Properties.NullValuePrompt = "Örn: E-Sağlık Danışmanı";
         _nameEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
         _descriptionEdit = new MemoEdit
         {
             Name = "txtProjectDescription",
             Dock = DockStyle.Fill,
-            Text = _workingProject.Description,
-            Margin = new Padding(0, 2, 0, 10)
+            Text = _workingProject.Description.Replace("\r\n", "\n").Replace("\n", Environment.NewLine),
+            Margin = new Padding(0, 3, 0, 10)
         };
+        _descriptionEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _descriptionEdit.Properties.NullValuePrompt = "Projenin amacını ve özetini yazın...";
         _descriptionEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
@@ -103,9 +110,10 @@ public class ProjectForm : XtraForm
             Name = "txtProjectTechnologies",
             Dock = DockStyle.Fill,
             Text = _workingProject.Technologies,
-            Margin = new Padding(0, 2, 0, 10)
+            Margin = new Padding(0, 3, 0, 7)
         };
-        _technologiesEdit.Properties.NullValuePrompt = "Örn: C#, .NET 10, WinForms, SQLite";
+        _technologiesEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
+        _technologiesEdit.Properties.NullValuePrompt = "Örn: C#, .NET 10, WinForms, DevExpress, SQLite";
         _technologiesEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
         _githubUrlEdit = new TextEdit
@@ -113,52 +121,49 @@ public class ProjectForm : XtraForm
             Name = "txtProjectGitHubUrl",
             Dock = DockStyle.Fill,
             Text = _workingProject.GitHubUrl ?? string.Empty,
-            Margin = new Padding(0, 2, 0, 14)
+            Margin = new Padding(0, 3, 0, 10)
         };
+        _githubUrlEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _githubUrlEdit.Properties.NullValuePrompt = "https://github.com/kullanici/proje";
         _githubUrlEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
-        _saveButton = new SimpleButton
-        {
-            Name = "btnSaveProject",
-            Text = "Kaydet",
-            Width = 105,
-            Height = 32
-        };
+        _saveButton = UiTheme.CreatePrimaryButton(
+            "btnSaveProject",
+            "Kaydet",
+            110,
+            UiTheme.CreateIcon("save", Color.White, 15));
+        _saveButton.Margin = new Padding(0, 6, 8, 0);
         _saveButton.Click += OnSaveClick;
 
-        _cancelButton = new SimpleButton
-        {
-            Name = "btnCancelProject",
-            Text = "İptal",
-            Width = 95,
-            Height = 32,
-            DialogResult = DialogResult.Cancel
-        };
+        _cancelButton = UiTheme.CreateSecondaryButton("btnCancelProject", "İptal", 98);
+        _cancelButton.Margin = new Padding(0, 6, 0, 0);
+        _cancelButton.DialogResult = DialogResult.Cancel;
 
         var buttonPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true,
             WrapContents = false,
+            BackColor = UiTheme.SurfaceWhite,
             Margin = new Padding(0)
         };
         buttonPanel.Controls.Add(_cancelButton);
         buttonPanel.Controls.Add(_saveButton);
 
-        layout.Controls.Add(CreateFieldLabel("Proje Adı *"), 0, 0);
-        layout.Controls.Add(_nameEdit, 0, 1);
-        layout.Controls.Add(CreateFieldLabel("Açıklama"), 0, 2);
-        layout.Controls.Add(_descriptionEdit, 0, 3);
-        layout.Controls.Add(CreateFieldLabel("Teknolojiler"), 0, 4);
-        layout.Controls.Add(_technologiesEdit, 0, 5);
-        layout.Controls.Add(CreateFieldLabel("GitHub URL (İsteğe bağlı)"), 0, 6);
-        layout.Controls.Add(_githubUrlEdit, 0, 7);
-        layout.Controls.Add(buttonPanel, 0, 8);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Proje Adı", required: true), 0, 0);
+        layout.Controls.Add(_nameEdit, 1, 0);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Açıklama"), 0, 1);
+        layout.Controls.Add(_descriptionEdit, 1, 1);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Teknolojiler"), 0, 2);
+        layout.Controls.Add(_technologiesEdit, 1, 2);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("GitHub URL"), 0, 3);
+        layout.Controls.Add(_githubUrlEdit, 1, 3);
+        layout.Controls.Add(buttonPanel, 0, 4);
+        layout.SetColumnSpan(buttonPanel, 2);
 
-        rootPanel.Controls.Add(layout);
-        Controls.Add(rootPanel);
+        contentPanel.Controls.Add(layout);
+        Controls.Add(contentPanel);
+        Controls.Add(banner);
 
         AcceptButton = _saveButton;
         CancelButton = _cancelButton;
@@ -214,17 +219,5 @@ public class ProjectForm : XtraForm
 
         DialogResult = DialogResult.OK;
         Close();
-    }
-
-    private static LabelControl CreateFieldLabel(string text)
-    {
-        var label = new LabelControl
-        {
-            Text = text,
-            AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(0, 2, 0, 2)
-        };
-        label.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-        return label;
     }
 }

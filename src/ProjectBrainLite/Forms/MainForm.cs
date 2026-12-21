@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -17,7 +18,7 @@ using ProjectBrainLite.Services;
 namespace ProjectBrainLite.Forms;
 
 /// <summary>
-/// Main DevExpress desktop window for Project Brain Lite with Projeler, Proje Bilgileri, and AI Asistan tabs.
+/// Main DevExpress desktop window for Project Brain Lite with sidebar navigation over Projeler, Proje Bilgileri, and AI Asistan tabs.
 /// </summary>
 public class MainForm : XtraForm
 {
@@ -35,6 +36,13 @@ public class MainForm : XtraForm
     private int _aiRequestVersion;
     private CancellationTokenSource? _aiRequestCts;
 
+    // Navigation & tabs
+    private readonly SimpleButton _navProjectsButton;
+    private readonly SimpleButton _navKnowledgeButton;
+    private readonly SimpleButton _navAiButton;
+    private readonly Panel _navProjectsAccent;
+    private readonly Panel _navKnowledgeAccent;
+    private readonly Panel _navAiAccent;
     private readonly XtraTabControl _tabControl;
     private readonly XtraTabPage _projectsTab;
     private readonly XtraTabPage _knowledgeTab;
@@ -47,6 +55,10 @@ public class MainForm : XtraForm
     private readonly SimpleButton _editProjectButton;
     private readonly SimpleButton _deleteProjectButton;
     private readonly SimpleButton _exportPdfButton;
+    private readonly LabelControl _detailNameValue;
+    private readonly LabelControl _detailDescriptionValue;
+    private readonly LabelControl _detailTechnologiesValue;
+    private readonly HyperlinkLabelControl _detailGitHubLink;
     private readonly LabelControl _projectsStatusLabel;
 
     // Proje Bilgileri tab controls
@@ -56,12 +68,16 @@ public class MainForm : XtraForm
     private readonly SimpleButton _addKnowledgeButton;
     private readonly SimpleButton _editKnowledgeButton;
     private readonly SimpleButton _deleteKnowledgeButton;
+    private readonly LabelControl _knowledgePreviewTitle;
+    private readonly MemoEdit _knowledgePreviewContent;
     private readonly LabelControl _knowledgeStatusLabel;
 
     // AI Asistan tab controls
     private readonly LookUpEdit _aiProjectLookUp;
     private readonly ComboBoxEdit _aiModelComboBox;
     private readonly SimpleButton _refreshModelsButton;
+    private readonly PanelControl _aiQuestionBubbleHost;
+    private readonly LabelControl _aiQuestionBubbleLabel;
     private readonly MemoEdit _aiQuestionMemo;
     private readonly SimpleButton _askAiButton;
     private readonly MarqueeProgressBarControl _aiLoadingIndicator;
@@ -88,55 +104,146 @@ public class MainForm : XtraForm
 
         Text = "Project Brain Lite — Proje Bilgi ve Geliştirici Oryantasyon Sistemi";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(980, 620);
-        MinimumSize = new Size(820, 520);
+        ClientSize = new Size(1060, 680);
+        MinimumSize = new Size(900, 580);
+        BackColor = UiTheme.SurfaceWhite;
 
+        // Sidebar navigation controls
+        _navProjectsButton = UiTheme.CreateNavButton("btnNavProjects", "Projeler", UiTheme.CreateIcon("folder", UiTheme.NavActiveText, 17));
+        _navKnowledgeButton = UiTheme.CreateNavButton("btnNavKnowledge", "Proje Bilgileri", UiTheme.CreateIcon("doc", UiTheme.TextSecondary, 17));
+        _navAiButton = UiTheme.CreateNavButton("btnNavAi", "AI Asistan", UiTheme.CreateIcon("bot", UiTheme.TextSecondary, 17));
+        _navProjectsAccent = CreateNavAccentBar();
+        _navKnowledgeAccent = CreateNavAccentBar();
+        _navAiAccent = CreateNavAccentBar();
+
+        // TabControl with 3 tabs per SPEC
         _tabControl = new XtraTabControl
         {
             Name = "tabMain",
-            Dock = DockStyle.Fill
+            Dock = DockStyle.Fill,
+            ShowTabHeader = DefaultBoolean.False,
+            BorderStyle = BorderStyles.NoBorder,
+            BorderStylePage = BorderStyles.NoBorder
         };
+        _tabControl.Appearance.BackColor = UiTheme.SurfaceWhite;
+        _tabControl.Appearance.Options.UseBackColor = true;
 
         _projectsTab = new XtraTabPage { Name = "tabProjects", Text = "Projeler" };
         _knowledgeTab = new XtraTabPage { Name = "tabKnowledge", Text = "Proje Bilgileri" };
         _aiTab = new XtraTabPage { Name = "tabAiAssistant", Text = "AI Asistan" };
 
-        // Initialize Projeler controls
+        // Projeler tab controls
         _projectsGrid = new GridControl { Name = "gridProjects", Dock = DockStyle.Fill };
         _projectsGridView = new GridView(_projectsGrid) { Name = "viewProjects" };
         _projectsGrid.MainView = _projectsGridView;
-        _addProjectButton = CreateActionButton("btnNewProject", "Yeni Proje", 115);
-        _editProjectButton = CreateActionButton("btnEditProject", "Düzenle", 100);
-        _deleteProjectButton = CreateActionButton("btnDeleteProject", "Sil", 90);
-        _exportPdfButton = CreateActionButton("btnExportPdf", "PDF Olarak Kaydet", 145);
+        _addProjectButton = UiTheme.CreatePrimaryButton("btnNewProject", "Yeni Proje", 118, UiTheme.CreateIcon("plus", Color.White, 14));
+        _editProjectButton = UiTheme.CreateSecondaryButton("btnEditProject", "Düzenle", 104, UiTheme.CreateIcon("edit", UiTheme.TextSecondary, 14));
+        _deleteProjectButton = UiTheme.CreateSecondaryButton("btnDeleteProject", "Sil", 84, UiTheme.CreateIcon("trash", UiTheme.TextSecondary, 14));
+        _exportPdfButton = UiTheme.CreateSecondaryButton("btnExportPdf", "PDF Olarak Kaydet", 156, UiTheme.CreateIcon("pdf", UiTheme.TextSecondary, 14));
+        _exportPdfButton.Margin = new Padding(0);
+        _detailNameValue = CreateDetailValueLabel("lblDetailName");
+        _detailDescriptionValue = CreateDetailValueLabel("lblDetailDescription");
+        _detailTechnologiesValue = CreateDetailValueLabel("lblDetailTechnologies");
+        _detailGitHubLink = new HyperlinkLabelControl
+        {
+            Name = "lnkDetailGitHub",
+            AutoSizeMode = LabelAutoSizeMode.Default,
+            Text = "—",
+            Margin = new Padding(0, 2, 0, 2)
+        };
+        _detailGitHubLink.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Regular);
+        _detailGitHubLink.HyperlinkClick += OnGitHubLinkClick;
         _projectsStatusLabel = CreateStatusLabel("lblProjectsStatus");
 
-        // Initialize Proje Bilgileri controls
+        // Proje Bilgileri tab controls
         _knowledgeProjectLookUp = CreateProjectLookUp("lkpKnowledgeProject");
         _knowledgeGrid = new GridControl { Name = "gridKnowledge", Dock = DockStyle.Fill };
         _knowledgeGridView = new GridView(_knowledgeGrid) { Name = "viewKnowledge" };
         _knowledgeGrid.MainView = _knowledgeGridView;
-        _addKnowledgeButton = CreateActionButton("btnAddKnowledge", "Bilgi Ekle", 115);
-        _editKnowledgeButton = CreateActionButton("btnEditKnowledge", "Düzenle", 100);
-        _deleteKnowledgeButton = CreateActionButton("btnDeleteKnowledge", "Sil", 90);
+        _addKnowledgeButton = UiTheme.CreatePrimaryButton("btnAddKnowledge", "Bilgi Ekle", 116, UiTheme.CreateIcon("plus", Color.White, 14));
+        _editKnowledgeButton = UiTheme.CreateSecondaryButton("btnEditKnowledge", "Düzenle", 104, UiTheme.CreateIcon("edit", UiTheme.TextSecondary, 14));
+        _deleteKnowledgeButton = UiTheme.CreateSecondaryButton("btnDeleteKnowledge", "Sil", 84, UiTheme.CreateIcon("trash", UiTheme.TextSecondary, 14));
+        _knowledgePreviewTitle = new LabelControl
+        {
+            Name = "lblKnowledgePreviewTitle",
+            Text = "Bilgi Önizlemesi",
+            AutoSizeMode = LabelAutoSizeMode.Default,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        _knowledgePreviewTitle.Appearance.Font = new Font(UiTheme.FontFamilyName, 11F, FontStyle.Bold);
+        _knowledgePreviewTitle.Appearance.ForeColor = UiTheme.TextPrimary;
+        _knowledgePreviewContent = new MemoEdit
+        {
+            Name = "memoKnowledgePreview",
+            Dock = DockStyle.Fill
+        };
+        _knowledgePreviewContent.Properties.ReadOnly = true;
+        _knowledgePreviewContent.Properties.BorderStyle = BorderStyles.NoBorder;
+        _knowledgePreviewContent.Properties.Appearance.BackColor = UiTheme.CardBackground;
+        _knowledgePreviewContent.Properties.Appearance.ForeColor = UiTheme.TextPrimary;
+        _knowledgePreviewContent.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
+        _knowledgePreviewContent.Properties.Appearance.Options.UseBackColor = true;
+        _knowledgePreviewContent.Properties.Appearance.Options.UseForeColor = true;
+        _knowledgePreviewContent.Properties.Appearance.Options.UseFont = true;
         _knowledgeStatusLabel = CreateStatusLabel("lblKnowledgeStatus");
 
-        // Initialize AI Asistan controls
+        // AI Asistan tab controls
         _aiProjectLookUp = CreateProjectLookUp("lkpAiProject");
         _aiModelComboBox = new ComboBoxEdit { Name = "cmbAiModel" };
-        _refreshModelsButton = CreateActionButton("btnRefreshModels", "Yenile", 80);
-        _aiQuestionMemo = new MemoEdit { Name = "memoAiQuestion", Dock = DockStyle.Fill };
-        _askAiButton = CreateActionButton("btnAskAi", "Soru Sor", 115);
+        _refreshModelsButton = UiTheme.CreateSecondaryButton("btnRefreshModels", "", 36, UiTheme.CreateIcon("refresh", UiTheme.TextSecondary, 15));
+        _refreshModelsButton.Height = 30;
+        _refreshModelsButton.Margin = new Padding(0);
+        _refreshModelsButton.ToolTip = "Yerel Ollama modellerini yenile";
+        _refreshModelsButton.ImageOptions.ImageToTextAlignment = ImageAlignToText.None;
+        _refreshModelsButton.ImageOptions.Location = ImageLocation.MiddleCenter;
+
+        _aiQuestionBubbleHost = new PanelControl
+        {
+            Name = "pnlAiQuestionBubble",
+            Dock = DockStyle.Top,
+            Height = 56,
+            BorderStyle = BorderStyles.NoBorder,
+            Visible = false,
+            Padding = new Padding(0, 0, 0, 10)
+        };
+        _aiQuestionBubbleHost.Appearance.BackColor = UiTheme.SurfaceWhite;
+        _aiQuestionBubbleHost.Appearance.Options.UseBackColor = true;
+
+        _aiQuestionBubbleLabel = new LabelControl
+        {
+            Name = "lblAiAskedQuestion",
+            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12, 8, 12, 8)
+        };
+        _aiQuestionBubbleLabel.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Regular);
+        _aiQuestionBubbleLabel.Appearance.ForeColor = UiTheme.TextPrimary;
+        _aiQuestionBubbleLabel.Appearance.TextOptions.WordWrap = WordWrap.Wrap;
+
+        _aiQuestionMemo = new MemoEdit
+        {
+            Name = "memoAiQuestion",
+            Dock = DockStyle.Fill
+        };
+        _askAiButton = UiTheme.CreatePrimaryButton("btnAskAi", "Soru Sor", 122, UiTheme.CreateIcon("send", Color.White, 15));
+        _askAiButton.Height = 40;
+        _askAiButton.Margin = new Padding(10, 0, 0, 0);
+
         _aiLoadingIndicator = new MarqueeProgressBarControl
         {
             Name = "prgAiLoading",
-            Width = 180,
-            Height = 22,
+            Dock = DockStyle.Top,
+            Height = 14,
             Visible = false,
-            Margin = new Padding(10, 5, 0, 0)
+            Margin = new Padding(0, 0, 0, 6)
         };
         _aiLoadingIndicator.Properties.Stopped = true;
-        _aiAnswerMemo = new MemoEdit { Name = "memoAiAnswer", Dock = DockStyle.Fill };
+
+        _aiAnswerMemo = new MemoEdit
+        {
+            Name = "memoAiAnswer",
+            Dock = DockStyle.Fill
+        };
         _aiStatusLabel = CreateStatusLabel("lblAiStatus");
 
         BuildProjectsTab();
@@ -144,14 +251,17 @@ public class MainForm : XtraForm
         BuildAiTab();
 
         _tabControl.TabPages.AddRange(new[] { _projectsTab, _knowledgeTab, _aiTab });
-        Controls.Add(_tabControl);
+        _tabControl.SelectedPageChanged += (_, _) => SyncSidebarSelection();
+
+        BuildShellLayout();
+        SyncSidebarSelection();
 
         Load += OnMainFormLoad;
         FormClosing += OnMainFormClosing;
     }
 
     /// <summary>
-    /// Reloads all projects from the database and refreshes grids and project selectors across all tabs.
+    /// Reloads all projects from the database and refreshes grids, detail cards, and project selectors across all tabs.
     /// </summary>
     /// <param name="preferredProjectId">Optional project identifier to focus after reload.</param>
     public void RefreshProjects(int? preferredProjectId = null)
@@ -192,7 +302,7 @@ public class MainForm : XtraForm
         if (currentAiProjectId != previousAiProjectId)
         {
             CancelPendingAiRequest();
-            _aiAnswerMemo.Text = string.Empty;
+            ClearAiConversationDisplay();
         }
 
         RefreshKnowledgeForSelectedProject();
@@ -255,7 +365,7 @@ public class MainForm : XtraForm
             }
             else
             {
-                _aiStatusLabel.Text = $"Ollama hazır ({models.Count} model algılandı). Seçili model: {_aiService.SelectedModel}";
+                _aiStatusLabel.Text = $"Ollama hazır ({models.Count} model algılandı) — Seçili model: {_aiService.SelectedModel}";
             }
         }
         catch (Exception ex)
@@ -322,6 +432,9 @@ public class MainForm : XtraForm
         int requestVersion = ++_aiRequestVersion;
         int requestedProjectId = selectedProject.Id;
 
+        _aiQuestionBubbleLabel.Text = question;
+        _aiQuestionBubbleHost.Visible = true;
+        _aiAnswerMemo.Text = string.Empty;
         SetAiBusyState(true, $"'{selectedProject.Name}' projesi için AI yanıtı hazırlanıyor...");
 
         try
@@ -379,6 +492,130 @@ public class MainForm : XtraForm
         }
     }
 
+    private void BuildShellLayout()
+    {
+        // Top dark-navy application header matching reference UI
+        var topBar = new PanelControl
+        {
+            Dock = DockStyle.Top,
+            Height = 46,
+            BorderStyle = BorderStyles.NoBorder,
+            Padding = new Padding(16, 0, 16, 0)
+        };
+        topBar.Appearance.BackColor = UiTheme.NavyHeader;
+        topBar.Appearance.Options.UseBackColor = true;
+
+        var brandFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            WrapContents = false,
+            BackColor = UiTheme.NavyHeader,
+            Padding = new Padding(0, 10, 0, 0)
+        };
+        var brandPic = new PictureBox
+        {
+            Image = UiTheme.CreateIcon("brand", Color.White, 22),
+            Size = new Size(24, 24),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            Margin = new Padding(0, 1, 10, 0),
+            BackColor = Color.Transparent
+        };
+        var brandTitle = new LabelControl
+        {
+            Text = "Project Brain Lite",
+            AutoSizeMode = LabelAutoSizeMode.Default
+        };
+        brandTitle.Appearance.Font = new Font(UiTheme.FontFamilyName, 11.5F, FontStyle.Bold);
+        brandTitle.Appearance.ForeColor = Color.White;
+        brandFlow.Controls.Add(brandPic);
+        brandFlow.Controls.Add(brandTitle);
+
+        var topSubtitle = new LabelControl
+        {
+            Text = "Yazılım Projesi Bilgi ve Geliştirici Oryantasyon Sistemi",
+            Dock = DockStyle.Right,
+            AutoSizeMode = LabelAutoSizeMode.None,
+            Width = 360
+        };
+        topSubtitle.Appearance.Font = new Font(UiTheme.FontFamilyName, 8.8F, FontStyle.Regular);
+        topSubtitle.Appearance.ForeColor = Color.FromArgb(203, 213, 225);
+        topSubtitle.Appearance.TextOptions.HAlignment = HorzAlignment.Far;
+        topSubtitle.Appearance.TextOptions.VAlignment = VertAlignment.Center;
+
+        topBar.Controls.Add(topSubtitle);
+        topBar.Controls.Add(brandFlow);
+
+        // Left navigation sidebar
+        var sidebar = new PanelControl
+        {
+            Dock = DockStyle.Left,
+            Width = 200,
+            BorderStyle = BorderStyles.NoBorder,
+            Padding = new Padding(10, 14, 10, 14)
+        };
+        sidebar.Appearance.BackColor = UiTheme.SidebarBackground;
+        sidebar.Appearance.Options.UseBackColor = true;
+
+        var sidebarBorder = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 1,
+            BackColor = UiTheme.GridLineColor
+        };
+
+        var navStack = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 160,
+            BackColor = UiTheme.SidebarBackground
+        };
+
+        Panel aiRow = WrapNavButton(_navAiButton, _navAiAccent);
+        Panel knowledgeRow = WrapNavButton(_navKnowledgeButton, _navKnowledgeAccent);
+        Panel projectsRow = WrapNavButton(_navProjectsButton, _navProjectsAccent);
+
+        _navProjectsButton.Click += (_, _) => _tabControl.SelectedTabPageIndex = 0;
+        _navKnowledgeButton.Click += (_, _) => _tabControl.SelectedTabPageIndex = 1;
+        _navAiButton.Click += (_, _) => _tabControl.SelectedTabPageIndex = 2;
+
+        navStack.Controls.Add(aiRow);
+        navStack.Controls.Add(knowledgeRow);
+        navStack.Controls.Add(projectsRow);
+        sidebar.Controls.Add(navStack);
+
+        var contentHost = new PanelControl
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyles.NoBorder
+        };
+        contentHost.Appearance.BackColor = UiTheme.SurfaceWhite;
+        contentHost.Appearance.Options.UseBackColor = true;
+        contentHost.Controls.Add(_tabControl);
+
+        Controls.Add(contentHost);
+        Controls.Add(sidebarBorder);
+        Controls.Add(sidebar);
+        Controls.Add(topBar);
+    }
+
+    private void SyncSidebarSelection()
+    {
+        int index = _tabControl.SelectedTabPageIndex;
+
+        UiTheme.SetNavButtonActive(_navProjectsButton, index == 0);
+        UiTheme.SetNavButtonActive(_navKnowledgeButton, index == 1);
+        UiTheme.SetNavButtonActive(_navAiButton, index == 2);
+
+        _navProjectsAccent.Visible = index == 0;
+        _navKnowledgeAccent.Visible = index == 1;
+        _navAiAccent.Visible = index == 2;
+
+        _navProjectsButton.ImageOptions.Image = UiTheme.CreateIcon("folder", index == 0 ? UiTheme.NavActiveText : UiTheme.TextSecondary, 17);
+        _navKnowledgeButton.ImageOptions.Image = UiTheme.CreateIcon("doc", index == 1 ? UiTheme.NavActiveText : UiTheme.TextSecondary, 17);
+        _navAiButton.ImageOptions.Image = UiTheme.CreateIcon("bot", index == 2 ? UiTheme.NavActiveText : UiTheme.TextSecondary, 17);
+    }
+
     private async void OnMainFormLoad(object? sender, EventArgs e)
     {
         RefreshProjects();
@@ -397,33 +634,54 @@ public class MainForm : XtraForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3
+            RowCount = 5,
+            BackColor = UiTheme.SurfaceWhite
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 182F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var toolbar = new FlowLayoutPanel
+        PanelControl pageHeader = UiTheme.CreatePageHeader(
+            "Projeler",
+            "Projeleri yönetin ve temel bilgilerini görüntüleyin.",
+            UiTheme.CreateIcon("folder", UiTheme.NavyHeader, 24));
+
+        var toolbarRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        toolbarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        toolbarRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        var leftButtons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             WrapContents = false,
-            Margin = new Padding(0, 0, 0, 10)
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0)
         };
-        toolbar.Controls.Add(_addProjectButton);
-        toolbar.Controls.Add(_editProjectButton);
-        toolbar.Controls.Add(_deleteProjectButton);
-        toolbar.Controls.Add(_exportPdfButton);
+        leftButtons.Controls.Add(_addProjectButton);
+        leftButtons.Controls.Add(_editProjectButton);
+        leftButtons.Controls.Add(_deleteProjectButton);
 
-        ConfigureReadOnlyGrid(_projectsGridView);
+        toolbarRow.Controls.Add(leftButtons, 0, 0);
+        toolbarRow.Controls.Add(_exportPdfButton, 1, 0);
+
+        UiTheme.StyleGridView(_projectsGridView);
         _projectsGridView.Columns.AddRange(new[]
         {
-            CreateColumn(nameof(Project.Name), "Proje Adı", 180, 0),
-            CreateColumn(nameof(Project.Description), "Açıklama", 250, 1),
-            CreateColumn(nameof(Project.Technologies), "Teknolojiler", 170, 2),
-            CreateColumn(nameof(Project.GitHubUrl), "GitHub URL", 180, 3),
-            CreateDateColumn(nameof(Project.CreatedAt), "Oluşturulma (UTC)", 130, 4)
+            CreateColumn(nameof(Project.Id), "Id", 52, 0, fixedWidth: true),
+            CreateColumn(nameof(Project.Name), "Proje Adı", 220, 1),
+            CreateColumn(nameof(Project.Technologies), "Teknolojiler", 280, 2),
+            CreateDateColumn(nameof(Project.CreatedAt), "Oluşturulma Tarihi", 145, 3)
         });
 
         _projectsGridView.FocusedRowChanged += (_, _) => UpdateProjectsState();
@@ -435,9 +693,51 @@ public class MainForm : XtraForm
         _deleteProjectButton.Click += OnDeleteProjectClick;
         _exportPdfButton.Click += OnExportPdfClick;
 
-        layout.Controls.Add(toolbar, 0, 0);
-        layout.Controls.Add(_projectsGrid, 0, 1);
-        layout.Controls.Add(_projectsStatusLabel, 0, 2);
+        // Bottom Proje Detayları card matching mockup
+        PanelControl detailsCard = UiTheme.CreateCardPanel();
+        detailsCard.Margin = new Padding(0, 12, 0, 4);
+
+        var detailsLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 5,
+            BackColor = UiTheme.CardBackground
+        };
+        detailsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
+        detailsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+
+        var detailsHeading = new LabelControl
+        {
+            Text = "Proje Detayları",
+            AutoSizeMode = LabelAutoSizeMode.Default,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        detailsHeading.Appearance.Font = new Font(UiTheme.FontFamilyName, 10.5F, FontStyle.Bold);
+        detailsHeading.Appearance.ForeColor = UiTheme.TextPrimary;
+
+        detailsLayout.Controls.Add(detailsHeading, 0, 0);
+        detailsLayout.SetColumnSpan(detailsHeading, 2);
+        detailsLayout.Controls.Add(CreateDetailKeyLabel("Proje Adı:"), 0, 1);
+        detailsLayout.Controls.Add(_detailNameValue, 1, 1);
+        detailsLayout.Controls.Add(CreateDetailKeyLabel("Açıklama:"), 0, 2);
+        detailsLayout.Controls.Add(_detailDescriptionValue, 1, 2);
+        detailsLayout.Controls.Add(CreateDetailKeyLabel("Teknolojiler:"), 0, 3);
+        detailsLayout.Controls.Add(_detailTechnologiesValue, 1, 3);
+        detailsLayout.Controls.Add(CreateDetailKeyLabel("GitHub:"), 0, 4);
+        detailsLayout.Controls.Add(_detailGitHubLink, 1, 4);
+        detailsCard.Controls.Add(detailsLayout);
+
+        layout.Controls.Add(pageHeader, 0, 0);
+        layout.Controls.Add(toolbarRow, 0, 1);
+        layout.Controls.Add(_projectsGrid, 0, 2);
+        layout.Controls.Add(detailsCard, 0, 3);
+        layout.Controls.Add(_projectsStatusLabel, 0, 4);
 
         panel.Controls.Add(layout);
         _projectsTab.Controls.Add(panel);
@@ -450,58 +750,64 @@ public class MainForm : XtraForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3
+            RowCount = 6,
+            BackColor = UiTheme.SurfaceWhite
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 162F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var topBar = new TableLayoutPanel
+        PanelControl pageHeader = UiTheme.CreatePageHeader(
+            "Proje Bilgileri",
+            "Seçilen projeye ait bilgi ve dokümantasyon kayıtlarını yönetin.",
+            UiTheme.CreateIcon("doc", UiTheme.NavyHeader, 24));
+
+        var selectorBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            ColumnCount = 3,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 10)
+            WrapContents = false,
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0, 0, 0, 4)
         };
-        topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
         var selectorLabel = new LabelControl
         {
-            Text = "Proje Seçimi:",
+            Text = "Proje:",
             AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(0, 7, 8, 0)
+            Margin = new Padding(0, 7, 10, 0)
         };
-        selectorLabel.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        selectorLabel.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Bold);
+        selectorLabel.Appearance.ForeColor = UiTheme.TextPrimary;
 
-        _knowledgeProjectLookUp.Dock = DockStyle.Fill;
-        _knowledgeProjectLookUp.Margin = new Padding(0, 2, 12, 0);
+        _knowledgeProjectLookUp.Width = 310;
+        _knowledgeProjectLookUp.Height = 30;
+        _knowledgeProjectLookUp.Margin = new Padding(0, 2, 0, 0);
         _knowledgeProjectLookUp.EditValueChanged += OnKnowledgeProjectChanged;
+
+        selectorBar.Controls.Add(selectorLabel);
+        selectorBar.Controls.Add(_knowledgeProjectLookUp);
 
         var actionButtons = new FlowLayoutPanel
         {
-            AutoSize = true,
+            Dock = DockStyle.Fill,
             WrapContents = false,
-            Margin = new Padding(0)
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0, 0, 0, 6)
         };
         actionButtons.Controls.Add(_addKnowledgeButton);
         actionButtons.Controls.Add(_editKnowledgeButton);
         actionButtons.Controls.Add(_deleteKnowledgeButton);
 
-        topBar.Controls.Add(selectorLabel, 0, 0);
-        topBar.Controls.Add(_knowledgeProjectLookUp, 1, 0);
-        topBar.Controls.Add(actionButtons, 2, 0);
-
-        ConfigureReadOnlyGrid(_knowledgeGridView);
+        UiTheme.StyleGridView(_knowledgeGridView);
         _knowledgeGridView.Columns.AddRange(new[]
         {
-            CreateColumn(nameof(KnowledgeItem.Title), "Başlık", 200, 0),
-            CreateColumn(nameof(KnowledgeItem.Category), "Kategori", 110, 1),
-            CreateColumn(nameof(KnowledgeItem.Content), "İçerik", 430, 2),
-            CreateDateColumn(nameof(KnowledgeItem.CreatedAt), "Oluşturulma (UTC)", 130, 3)
+            CreateColumn(nameof(KnowledgeItem.Id), "Id", 52, 0, fixedWidth: true),
+            CreateColumn(nameof(KnowledgeItem.Title), "Başlık", 260, 1),
+            CreateColumn(nameof(KnowledgeItem.Category), "Kategori", 145, 2),
+            CreateDateColumn(nameof(KnowledgeItem.CreatedAt), "Oluşturulma Tarihi", 145, 3)
         });
 
         _knowledgeGridView.FocusedRowChanged += (_, _) => UpdateKnowledgeState();
@@ -512,9 +818,31 @@ public class MainForm : XtraForm
         _editKnowledgeButton.Click += OnEditKnowledgeClick;
         _deleteKnowledgeButton.Click += OnDeleteKnowledgeClick;
 
-        layout.Controls.Add(topBar, 0, 0);
-        layout.Controls.Add(_knowledgeGrid, 0, 1);
-        layout.Controls.Add(_knowledgeStatusLabel, 0, 2);
+        // Bottom Knowledge Preview card matching mockup
+        PanelControl previewCard = UiTheme.CreateCardPanel();
+        previewCard.Margin = new Padding(0, 12, 0, 4);
+
+        var previewLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = UiTheme.CardBackground
+        };
+        previewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        previewLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        previewLayout.Controls.Add(_knowledgePreviewTitle, 0, 0);
+        previewLayout.Controls.Add(_knowledgePreviewContent, 0, 1);
+        previewCard.Controls.Add(previewLayout);
+
+        layout.Controls.Add(pageHeader, 0, 0);
+        layout.Controls.Add(selectorBar, 0, 1);
+        layout.Controls.Add(actionButtons, 0, 2);
+        layout.Controls.Add(_knowledgeGrid, 0, 3);
+        layout.Controls.Add(previewCard, 0, 4);
+        layout.Controls.Add(_knowledgeStatusLabel, 0, 5);
 
         panel.Controls.Add(layout);
         _knowledgeTab.Controls.Add(panel);
@@ -527,41 +855,46 @@ public class MainForm : XtraForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 7
+            RowCount = 5,
+            BackColor = UiTheme.SurfaceWhite
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        PanelControl pageHeader = UiTheme.CreatePageHeader(
+            "AI Asistan",
+            "Proje hakkında sorular sorun ve yapay zekâdan yanıt alın.",
+            UiTheme.CreateIcon("bot", UiTheme.NavyHeader, 24));
 
         var selectorBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
             ColumnCount = 5,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 10)
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0, 0, 0, 8)
         };
         selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
         selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42F));
 
         var projectLabel = new LabelControl
         {
-            Text = "Proje Seçimi:",
+            Text = "Proje:",
             AutoSizeMode = LabelAutoSizeMode.Default,
             Margin = new Padding(0, 7, 8, 0)
         };
-        projectLabel.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        projectLabel.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Bold);
+        projectLabel.Appearance.ForeColor = UiTheme.TextPrimary;
 
         _aiProjectLookUp.Dock = DockStyle.Fill;
-        _aiProjectLookUp.Margin = new Padding(0, 2, 12, 0);
+        _aiProjectLookUp.Margin = new Padding(0, 2, 16, 0);
         _aiProjectLookUp.EditValueChanged += OnAiProjectChanged;
 
         var modelLabel = new LabelControl
@@ -570,16 +903,18 @@ public class MainForm : XtraForm
             AutoSizeMode = LabelAutoSizeMode.Default,
             Margin = new Padding(0, 7, 8, 0)
         };
-        modelLabel.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        modelLabel.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Bold);
+        modelLabel.Appearance.ForeColor = UiTheme.TextPrimary;
 
         _aiModelComboBox.Dock = DockStyle.Fill;
-        _aiModelComboBox.Margin = new Padding(0, 2, 8, 0);
+        _aiModelComboBox.Margin = new Padding(0, 2, 10, 0);
+        _aiModelComboBox.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _aiModelComboBox.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
         _aiModelComboBox.Properties.NullText = "Model algılanmadı";
         _aiModelComboBox.EditValueChanged += OnAiModelChanged;
 
-        _refreshModelsButton.Margin = new Padding(0, 0, 0, 0);
-        _refreshModelsButton.Height = 26;
+        _refreshModelsButton.Height = 32;
+        _refreshModelsButton.Margin = new Padding(2, 1, 0, 0);
         _refreshModelsButton.Click += async (_, _) => await RefreshAvailableModelsAsync();
 
         selectorBar.Controls.Add(projectLabel, 0, 0);
@@ -588,39 +923,147 @@ public class MainForm : XtraForm
         selectorBar.Controls.Add(_aiModelComboBox, 3, 0);
         selectorBar.Controls.Add(_refreshModelsButton, 4, 0);
 
-        var questionLabel = CreateSectionLabel("Soru");
-        _aiQuestionMemo.Properties.NullValuePrompt = "Seçili proje hakkında sorunuzu yazın...";
-        _aiQuestionMemo.Properties.NullValuePromptShowForEmptyValue = true;
-        _aiQuestionMemo.Margin = new Padding(0, 2, 0, 10);
+        // Conversational Q&A container card matching mockup (single current Q&A, no history)
+        PanelControl conversationCard = UiTheme.CreateCardPanel(UiTheme.SurfaceWhite);
+        conversationCard.Padding = new Padding(16, 14, 16, 14);
+        conversationCard.Margin = new Padding(0, 0, 0, 10);
 
-        var askBar = new FlowLayoutPanel
+        // Top-right user question bubble
+        var userBubbleRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 0, 10)
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = UiTheme.SurfaceWhite
         };
+        userBubbleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+        userBubbleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72F));
+        userBubbleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
+
+        PanelControl userBubble = UiTheme.CreateCardPanel(UiTheme.ChatBubbleUser);
+        userBubble.BorderStyle = BorderStyles.NoBorder;
+        userBubble.Padding = new Padding(10, 4, 10, 4);
+        userBubble.Controls.Add(_aiQuestionBubbleLabel);
+
+        var userAvatar = new PictureBox
+        {
+            Image = UiTheme.CreateIcon("user-badge", UiTheme.NavyHeader, 30),
+            Size = new Size(32, 32),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            Margin = new Padding(8, 4, 0, 0),
+            BackColor = Color.Transparent
+        };
+
+        userBubbleRow.Controls.Add(userBubble, 1, 0);
+        userBubbleRow.Controls.Add(userAvatar, 2, 0);
+        _aiQuestionBubbleHost.Controls.Add(userBubbleRow);
+
+        // AI response bubble with bot avatar on left
+        var aiResponseRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.SurfaceWhite
+        };
+        aiResponseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 46F));
+        aiResponseRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        var botAvatar = new PictureBox
+        {
+            Image = UiTheme.CreateIcon("bot-badge", UiTheme.PrimaryBlue, 34),
+            Size = new Size(36, 36),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            Margin = new Padding(0, 2, 10, 0),
+            BackColor = Color.Transparent
+        };
+
+        PanelControl aiBubble = UiTheme.CreateCardPanel(UiTheme.ChatBubbleAi);
+        aiBubble.BorderStyle = BorderStyles.NoBorder;
+        aiBubble.Padding = new Padding(14, 12, 14, 12);
+
+        _aiAnswerMemo.Properties.ReadOnly = true;
+        _aiAnswerMemo.Properties.BorderStyle = BorderStyles.NoBorder;
+        _aiAnswerMemo.Properties.Appearance.BackColor = UiTheme.ChatBubbleAi;
+        _aiAnswerMemo.Properties.Appearance.ForeColor = UiTheme.TextPrimary;
+        _aiAnswerMemo.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.8F);
+        _aiAnswerMemo.Properties.Appearance.Options.UseBackColor = true;
+        _aiAnswerMemo.Properties.Appearance.Options.UseForeColor = true;
+        _aiAnswerMemo.Properties.Appearance.Options.UseFont = true;
+        _aiAnswerMemo.Properties.NullValuePrompt = "Seçili proje hakkında soru sorduğunuzda yanıt burada görüntülenecektir.";
+        _aiAnswerMemo.Properties.NullValuePromptShowForEmptyValue = true;
+
+        aiBubble.Controls.Add(_aiAnswerMemo);
+        aiBubble.Controls.Add(_aiLoadingIndicator);
+
+        aiResponseRow.Controls.Add(botAvatar, 0, 0);
+        aiResponseRow.Controls.Add(aiBubble, 1, 0);
+
+        conversationCard.Controls.Add(aiResponseRow);
+        conversationCard.Controls.Add(_aiQuestionBubbleHost);
+
+        // Bottom prompt input bar matching mockup
+        var inputBar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        inputBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        inputBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        _aiQuestionMemo.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.8F);
+        _aiQuestionMemo.Properties.NullValuePrompt = "Proje hakkında bir soru yazın...";
+        _aiQuestionMemo.Properties.NullValuePromptShowForEmptyValue = true;
+        _aiQuestionMemo.Properties.ScrollBars = ScrollBars.None;
+        _aiQuestionMemo.KeyDown += OnAiQuestionKeyDown;
+
         _askAiButton.Click += async (_, _) => await AskCurrentQuestionAsync();
 
-        askBar.Controls.Add(_askAiButton);
-        askBar.Controls.Add(_aiLoadingIndicator);
+        inputBar.Controls.Add(_aiQuestionMemo, 0, 0);
+        inputBar.Controls.Add(_askAiButton, 1, 0);
 
-        var answerLabel = CreateSectionLabel("Yanıt");
-        _aiAnswerMemo.Properties.ReadOnly = true;
-        _aiAnswerMemo.Properties.NullValuePrompt = "AI yanıtı burada salt okunur olarak görüntülenecektir.";
-        _aiAnswerMemo.Properties.NullValuePromptShowForEmptyValue = true;
-        _aiAnswerMemo.Margin = new Padding(0, 2, 0, 6);
-
-        layout.Controls.Add(selectorBar, 0, 0);
-        layout.Controls.Add(questionLabel, 0, 1);
-        layout.Controls.Add(_aiQuestionMemo, 0, 2);
-        layout.Controls.Add(askBar, 0, 3);
-        layout.Controls.Add(answerLabel, 0, 4);
-        layout.Controls.Add(_aiAnswerMemo, 0, 5);
-        layout.Controls.Add(_aiStatusLabel, 0, 6);
+        layout.Controls.Add(pageHeader, 0, 0);
+        layout.Controls.Add(selectorBar, 0, 1);
+        layout.Controls.Add(conversationCard, 0, 2);
+        layout.Controls.Add(inputBar, 0, 3);
+        layout.Controls.Add(_aiStatusLabel, 0, 4);
 
         panel.Controls.Add(layout);
         _aiTab.Controls.Add(panel);
+    }
+
+    private async void OnAiQuestionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter && !e.Shift && _askAiButton.Enabled)
+        {
+            e.SuppressKeyPress = true;
+            await AskCurrentQuestionAsync();
+        }
+    }
+
+    private void OnGitHubLinkClick(object? sender, HyperlinkClickEventArgs e)
+    {
+        string url = e.Link?.Trim() ?? string.Empty;
+        if (!Project.IsValidHttpUrl(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowError("GitHub adresi tarayıcıda açılamadı.", ex);
+        }
     }
 
     private void OnAddProjectClick(object? sender, EventArgs e)
@@ -767,7 +1210,7 @@ public class MainForm : XtraForm
         }
 
         CancelPendingAiRequest();
-        _aiAnswerMemo.Text = string.Empty;
+        ClearAiConversationDisplay();
         UpdateAiState();
     }
 
@@ -911,6 +1354,13 @@ public class MainForm : XtraForm
         }
     }
 
+    private void ClearAiConversationDisplay()
+    {
+        _aiQuestionBubbleLabel.Text = string.Empty;
+        _aiQuestionBubbleHost.Visible = false;
+        _aiAnswerMemo.Text = string.Empty;
+    }
+
     private void CancelPendingAiRequest()
     {
         _aiRequestVersion++;
@@ -1030,10 +1480,40 @@ public class MainForm : XtraForm
 
     private void UpdateProjectsState()
     {
-        bool hasSelection = GetSelectedProject() is not null;
+        Project? selected = GetSelectedProject();
+        bool hasSelection = selected is not null;
         _editProjectButton.Enabled = hasSelection;
         _deleteProjectButton.Enabled = hasSelection;
         _exportPdfButton.Enabled = hasSelection;
+
+        if (selected is null)
+        {
+            _detailNameValue.Text = "—";
+            _detailDescriptionValue.Text = "Detayları görüntülemek için listeden bir proje seçin.";
+            _detailTechnologiesValue.Text = "—";
+            _detailGitHubLink.Text = "—";
+            _detailGitHubLink.Appearance.ForeColor = UiTheme.TextMuted;
+            _detailGitHubLink.Cursor = Cursors.Default;
+        }
+        else
+        {
+            _detailNameValue.Text = selected.Name;
+            _detailDescriptionValue.Text = string.IsNullOrWhiteSpace(selected.Description) ? "Belirtilmemiş" : selected.Description;
+            _detailTechnologiesValue.Text = string.IsNullOrWhiteSpace(selected.Technologies) ? "Belirtilmemiş" : selected.Technologies;
+
+            if (string.IsNullOrWhiteSpace(selected.GitHubUrl))
+            {
+                _detailGitHubLink.Text = "Belirtilmemiş";
+                _detailGitHubLink.Appearance.ForeColor = UiTheme.TextMuted;
+                _detailGitHubLink.Cursor = Cursors.Default;
+            }
+            else
+            {
+                _detailGitHubLink.Text = $"<href={selected.GitHubUrl}>{selected.GitHubUrl}</href>";
+                _detailGitHubLink.Appearance.ForeColor = UiTheme.PrimaryBlue;
+                _detailGitHubLink.Cursor = Cursors.Hand;
+            }
+        }
 
         _projectsStatusLabel.Text = _projects.Count == 0
             ? "Henüz kayıtlı proje yok. 'Yeni Proje' düğmesi ile ilk projeyi ekleyebilirsiniz."
@@ -1043,12 +1523,26 @@ public class MainForm : XtraForm
     private void UpdateKnowledgeState()
     {
         Project? selectedProject = GetSelectedProjectFromSelector(_knowledgeProjectLookUp);
+        KnowledgeItem? selectedItem = GetSelectedKnowledgeItem();
         bool hasProject = selectedProject is not null;
-        bool hasKnowledgeSelection = hasProject && GetSelectedKnowledgeItem() is not null;
+        bool hasKnowledgeSelection = hasProject && selectedItem is not null;
 
         _addKnowledgeButton.Enabled = hasProject;
         _editKnowledgeButton.Enabled = hasKnowledgeSelection;
         _deleteKnowledgeButton.Enabled = hasKnowledgeSelection;
+
+        if (selectedItem is null)
+        {
+            _knowledgePreviewTitle.Text = "Bilgi Önizlemesi";
+            _knowledgePreviewContent.Text = hasProject
+                ? "İçeriği görüntülemek için listeden bir bilgi kaydı seçin veya 'Bilgi Ekle' ile yeni kayıt oluşturun."
+                : "Önce bir proje seçin.";
+        }
+        else
+        {
+            _knowledgePreviewTitle.Text = $"{selectedItem.Title}  ({selectedItem.Category})";
+            _knowledgePreviewContent.Text = selectedItem.Content.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        }
 
         if (!hasProject)
         {
@@ -1108,26 +1602,43 @@ public class MainForm : XtraForm
             : $"{cleaned}_Raporu.pdf";
     }
 
-    private static PanelControl CreateTabContainer()
+    private static Panel CreateNavAccentBar()
     {
-        return new PanelControl
+        return new Panel
         {
-            Dock = DockStyle.Fill,
-            BorderStyle = BorderStyles.NoBorder,
-            Padding = new Padding(12)
+            Dock = DockStyle.Left,
+            Width = 4,
+            BackColor = UiTheme.PrimaryBlue,
+            Visible = false
         };
     }
 
-    private static SimpleButton CreateActionButton(string name, string text, int width)
+    private static Panel WrapNavButton(SimpleButton button, Panel accentBar)
     {
-        return new SimpleButton
+        var row = new Panel
         {
-            Name = name,
-            Text = text,
-            Width = width,
-            Height = 32,
-            Margin = new Padding(0, 0, 8, 0)
+            Dock = DockStyle.Top,
+            Height = 46,
+            Padding = new Padding(0, 2, 0, 2),
+            BackColor = UiTheme.SidebarBackground
         };
+        button.Dock = DockStyle.Fill;
+        row.Controls.Add(button);
+        row.Controls.Add(accentBar);
+        return row;
+    }
+
+    private static PanelControl CreateTabContainer()
+    {
+        var panel = new PanelControl
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyles.NoBorder,
+            Padding = new Padding(22, 16, 22, 12)
+        };
+        panel.Appearance.BackColor = UiTheme.SurfaceWhite;
+        panel.Appearance.Options.UseBackColor = true;
+        return panel;
     }
 
     private static LabelControl CreateStatusLabel(string name)
@@ -1136,27 +1647,46 @@ public class MainForm : XtraForm
         {
             Name = name,
             AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(0, 8, 0, 0)
+            Margin = new Padding(0, 4, 0, 0)
         };
-        label.Appearance.ForeColor = Color.DimGray;
+        label.Appearance.Font = new Font(UiTheme.FontFamilyName, 8.8F);
+        label.Appearance.ForeColor = UiTheme.TextMuted;
         return label;
     }
 
-    private static LabelControl CreateSectionLabel(string text)
+    private static LabelControl CreateDetailKeyLabel(string text)
     {
         var label = new LabelControl
         {
             Text = text,
             AutoSizeMode = LabelAutoSizeMode.Default,
+            Margin = new Padding(0, 2, 6, 2)
+        };
+        label.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.2F, FontStyle.Bold);
+        label.Appearance.ForeColor = UiTheme.TextSecondary;
+        return label;
+    }
+
+    private static LabelControl CreateDetailValueLabel(string name)
+    {
+        var label = new LabelControl
+        {
+            Name = name,
+            Text = "—",
+            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0, 2, 0, 2)
         };
-        label.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        label.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.2F, FontStyle.Regular);
+        label.Appearance.ForeColor = UiTheme.TextPrimary;
+        label.Appearance.TextOptions.WordWrap = WordWrap.Wrap;
         return label;
     }
 
     private static LookUpEdit CreateProjectLookUp(string name)
     {
         var lookUp = new LookUpEdit { Name = name };
+        lookUp.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         lookUp.Properties.DisplayMember = nameof(Project.Name);
         lookUp.Properties.ValueMember = nameof(Project.Id);
         lookUp.Properties.NullText = "Bir proje seçin...";
@@ -1166,19 +1696,6 @@ public class MainForm : XtraForm
         lookUp.Properties.Columns.Add(new LookUpColumnInfo(nameof(Project.Name), "Proje Adı"));
         lookUp.Properties.Columns.Add(new LookUpColumnInfo(nameof(Project.Technologies), "Teknolojiler"));
         return lookUp;
-    }
-
-    private static void ConfigureReadOnlyGrid(GridView view)
-    {
-        view.OptionsBehavior.Editable = false;
-        view.OptionsBehavior.ReadOnly = true;
-        view.OptionsDetail.EnableMasterViewMode = false;
-        view.OptionsView.ShowGroupPanel = false;
-        view.OptionsView.ShowIndicator = false;
-        view.OptionsView.ColumnAutoWidth = true;
-        view.OptionsSelection.EnableAppearanceFocusedCell = false;
-        view.FocusRectStyle = DrawFocusRectStyle.RowFocus;
-        view.OptionsCustomization.AllowQuickHideColumns = false;
     }
 
     private void OnProjectsGridDoubleClick(object? sender, EventArgs e)
@@ -1199,9 +1716,9 @@ public class MainForm : XtraForm
         }
     }
 
-    private static GridColumn CreateColumn(string fieldName, string caption, int width, int visibleIndex)
+    private static GridColumn CreateColumn(string fieldName, string caption, int width, int visibleIndex, bool fixedWidth = false)
     {
-        return new GridColumn
+        var column = new GridColumn
         {
             FieldName = fieldName,
             Caption = caption,
@@ -1209,6 +1726,15 @@ public class MainForm : XtraForm
             VisibleIndex = visibleIndex,
             Width = width
         };
+
+        if (fixedWidth)
+        {
+            column.MinWidth = width;
+            column.MaxWidth = width + 16;
+            column.OptionsColumn.FixedWidth = true;
+        }
+
+        return column;
     }
 
     private static GridColumn CreateDateColumn(string fieldName, string caption, int width, int visibleIndex)
@@ -1216,7 +1742,7 @@ public class MainForm : XtraForm
         var column = CreateColumn(fieldName, caption, width, visibleIndex);
         column.DisplayFormat.FormatType = FormatType.DateTime;
         column.DisplayFormat.Format = CultureInfo.InvariantCulture;
-        column.DisplayFormat.FormatString = "yyyy-MM-dd HH:mm";
+        column.DisplayFormat.FormatString = "dd.MM.yyyy";
         return column;
     }
 }

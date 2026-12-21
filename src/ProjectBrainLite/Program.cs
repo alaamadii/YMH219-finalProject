@@ -1,4 +1,5 @@
 using System.Windows.Forms;
+using DevExpress.LookAndFeel;
 using DevExpress.XtraEditors;
 using ProjectBrainLite.Data;
 using ProjectBrainLite.Forms;
@@ -11,12 +12,14 @@ namespace ProjectBrainLite;
 public static class Program
 {
     /// <summary>
-    /// Initializes WinForms configuration, prepares the local SQLite database, and launches the main window.
+    /// Initializes DevExpress appearance, prepares the local SQLite database, and launches the main window.
     /// </summary>
     [STAThread]
     public static void Main()
     {
         ApplicationConfiguration.Initialize();
+        WindowsFormsSettings.ForceDirectXPaint();
+        UserLookAndFeel.Default.SetSkinStyle(SkinStyle.WXI);
 
         try
         {

@@ -52,62 +52,70 @@ public class KnowledgeForm : XtraForm
                 Category = KnowledgeItem.AllowedCategories[0]
             };
 
-        Text = isEditMode ? "Bilgi Düzenle" : "Bilgi Ekle";
+        string title = isEditMode ? "Bilgi Düzenle" : "Bilgi Ekle";
+        Text = title;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(560, 420);
+        ClientSize = new Size(580, 420);
+        BackColor = UiTheme.SurfaceWhite;
 
-        var rootPanel = new PanelControl
+        PanelControl banner = UiTheme.CreateDialogBanner(title, UiTheme.CreateIcon("doc", Color.White, 20));
+
+        var contentPanel = new PanelControl
         {
             Dock = DockStyle.Fill,
             BorderStyle = BorderStyles.NoBorder,
-            Padding = new Padding(16)
+            Padding = new Padding(22, 16, 22, 18)
         };
+        contentPanel.Appearance.BackColor = UiTheme.SurfaceWhite;
+        contentPanel.Appearance.Options.UseBackColor = true;
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 8
+            ColumnCount = 2,
+            RowCount = 5,
+            BackColor = UiTheme.SurfaceWhite
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
 
         var projectHeaderLabel = new LabelControl
         {
             Name = "lblSelectedProject",
-            Text = $"Proje: {projectName}",
+            Text = projectName,
             AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(0, 0, 0, 12)
+            Margin = new Padding(0, 6, 0, 4)
         };
-        projectHeaderLabel.Appearance.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        projectHeaderLabel.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Bold);
+        projectHeaderLabel.Appearance.ForeColor = UiTheme.NavActiveText;
 
         _titleEdit = new TextEdit
         {
             Name = "txtKnowledgeTitle",
             Dock = DockStyle.Fill,
             Text = _workingItem.Title,
-            Margin = new Padding(0, 2, 0, 10)
+            Margin = new Padding(0, 3, 0, 7)
         };
-        _titleEdit.Properties.NullValuePrompt = "Örn: Geliştirme Ortamı Kurulumu";
+        _titleEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
+        _titleEdit.Properties.NullValuePrompt = "Örn: Kurulum Adımları";
         _titleEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
         _categoryComboBox = new ComboBoxEdit
         {
             Name = "cmbKnowledgeCategory",
             Dock = DockStyle.Fill,
-            Margin = new Padding(0, 2, 0, 10)
+            Margin = new Padding(0, 3, 0, 7)
         };
+        _categoryComboBox.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _categoryComboBox.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
         _categoryComboBox.Properties.Items.AddRange(KnowledgeItem.AllowedCategories.ToArray());
         _categoryComboBox.EditValue = KnowledgeItem.IsValidCategory(_workingItem.Category)
@@ -118,52 +126,50 @@ public class KnowledgeForm : XtraForm
         {
             Name = "txtKnowledgeContent",
             Dock = DockStyle.Fill,
-            Text = _workingItem.Content,
-            Margin = new Padding(0, 2, 0, 14)
+            Text = _workingItem.Content.Replace("\r\n", "\n").Replace("\n", Environment.NewLine),
+            Margin = new Padding(0, 3, 0, 10)
         };
+        _contentEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _contentEdit.Properties.NullValuePrompt = "Proje bilgi içeriğini detaylı şekilde yazın...";
         _contentEdit.Properties.NullValuePromptShowForEmptyValue = true;
 
-        _saveButton = new SimpleButton
-        {
-            Name = "btnSaveKnowledge",
-            Text = "Kaydet",
-            Width = 105,
-            Height = 32
-        };
+        _saveButton = UiTheme.CreatePrimaryButton(
+            "btnSaveKnowledge",
+            "Kaydet",
+            110,
+            UiTheme.CreateIcon("save", Color.White, 15));
+        _saveButton.Margin = new Padding(0, 6, 8, 0);
         _saveButton.Click += OnSaveClick;
 
-        _cancelButton = new SimpleButton
-        {
-            Name = "btnCancelKnowledge",
-            Text = "İptal",
-            Width = 95,
-            Height = 32,
-            DialogResult = DialogResult.Cancel
-        };
+        _cancelButton = UiTheme.CreateSecondaryButton("btnCancelKnowledge", "İptal", 98);
+        _cancelButton.Margin = new Padding(0, 6, 0, 0);
+        _cancelButton.DialogResult = DialogResult.Cancel;
 
         var buttonPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true,
             WrapContents = false,
+            BackColor = UiTheme.SurfaceWhite,
             Margin = new Padding(0)
         };
         buttonPanel.Controls.Add(_cancelButton);
         buttonPanel.Controls.Add(_saveButton);
 
-        layout.Controls.Add(projectHeaderLabel, 0, 0);
-        layout.Controls.Add(CreateFieldLabel("Başlık *"), 0, 1);
-        layout.Controls.Add(_titleEdit, 0, 2);
-        layout.Controls.Add(CreateFieldLabel("Kategori *"), 0, 3);
-        layout.Controls.Add(_categoryComboBox, 0, 4);
-        layout.Controls.Add(CreateFieldLabel("İçerik *"), 0, 5);
-        layout.Controls.Add(_contentEdit, 0, 6);
-        layout.Controls.Add(buttonPanel, 0, 7);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Proje"), 0, 0);
+        layout.Controls.Add(projectHeaderLabel, 1, 0);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Başlık", required: true), 0, 1);
+        layout.Controls.Add(_titleEdit, 1, 1);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Kategori", required: true), 0, 2);
+        layout.Controls.Add(_categoryComboBox, 1, 2);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("İçerik", required: true), 0, 3);
+        layout.Controls.Add(_contentEdit, 1, 3);
+        layout.Controls.Add(buttonPanel, 0, 4);
+        layout.SetColumnSpan(buttonPanel, 2);
 
-        rootPanel.Controls.Add(layout);
-        Controls.Add(rootPanel);
+        contentPanel.Controls.Add(layout);
+        Controls.Add(contentPanel);
+        Controls.Add(banner);
 
         AcceptButton = _saveButton;
         CancelButton = _cancelButton;
@@ -222,17 +228,5 @@ public class KnowledgeForm : XtraForm
 
         DialogResult = DialogResult.OK;
         Close();
-    }
-
-    private static LabelControl CreateFieldLabel(string text)
-    {
-        var label = new LabelControl
-        {
-            Text = text,
-            AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(0, 2, 0, 2)
-        };
-        label.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-        return label;
     }
 }
