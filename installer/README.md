@@ -1,0 +1,2 @@
+# Installer plan
+After successful Release build, publish Windows x64 app (self-contained if supported by installed DevExpress packages and licensing). Use Inno Setup to package publish output into Setup.exe. Verify installed app launches as ordinary user, data stored under LocalApplicationData, uninstall does not silently delete user data. Ollama/model are separate prerequisites; document them. Capture real setup screenshots. Do not commit generated binaries unless explicitly needed for delivery; use release assets. Installer not built yet.
