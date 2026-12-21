@@ -1,17 +1,18 @@
 using System.ComponentModel.DataAnnotations;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Windows.Forms;
 using DevExpress.Utils;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Columns;
-using DevExpress.XtraGrid.Views.Base;
 using DevExpress.XtraGrid.Views.Grid;
 using DevExpress.XtraTab;
 using ProjectBrainLite.Data;
 using ProjectBrainLite.Models;
+using ProjectBrainLite.Services;
 
 namespace ProjectBrainLite.Forms;
 
@@ -22,10 +23,17 @@ public class MainForm : XtraForm
 {
     private readonly IRepository<Project> _projectRepository;
     private readonly IRepository<KnowledgeItem> _knowledgeRepository;
+    private readonly IAiService _aiService;
+    private readonly PdfService _pdfService;
 
     private List<Project> _projects = new();
     private List<KnowledgeItem> _knowledgeItems = new();
+    private List<string> _availableModels = new();
     private bool _isUpdatingProjectSelectors;
+    private bool _isUpdatingModels;
+    private bool _isAiBusy;
+    private int _aiRequestVersion;
+    private CancellationTokenSource? _aiRequestCts;
 
     private readonly XtraTabControl _tabControl;
     private readonly XtraTabPage _projectsTab;
@@ -38,6 +46,7 @@ public class MainForm : XtraForm
     private readonly SimpleButton _addProjectButton;
     private readonly SimpleButton _editProjectButton;
     private readonly SimpleButton _deleteProjectButton;
+    private readonly SimpleButton _exportPdfButton;
     private readonly LabelControl _projectsStatusLabel;
 
     // Proje Bilgileri tab controls
@@ -51,8 +60,11 @@ public class MainForm : XtraForm
 
     // AI Asistan tab controls
     private readonly LookUpEdit _aiProjectLookUp;
+    private readonly ComboBoxEdit _aiModelComboBox;
+    private readonly SimpleButton _refreshModelsButton;
     private readonly MemoEdit _aiQuestionMemo;
     private readonly SimpleButton _askAiButton;
+    private readonly MarqueeProgressBarControl _aiLoadingIndicator;
     private readonly MemoEdit _aiAnswerMemo;
     private readonly LabelControl _aiStatusLabel;
 
@@ -61,12 +73,18 @@ public class MainForm : XtraForm
     /// </summary>
     /// <param name="projectRepository">Optional project repository override; defaults to SQLite repository.</param>
     /// <param name="knowledgeRepository">Optional knowledge repository override; defaults to SQLite repository.</param>
+    /// <param name="aiService">Optional AI service override; defaults to local Ollama service.</param>
+    /// <param name="pdfService">Optional PDF export service override; defaults to DevExpress XtraReports service.</param>
     public MainForm(
         IRepository<Project>? projectRepository = null,
-        IRepository<KnowledgeItem>? knowledgeRepository = null)
+        IRepository<KnowledgeItem>? knowledgeRepository = null,
+        IAiService? aiService = null,
+        PdfService? pdfService = null)
     {
         _projectRepository = projectRepository ?? new Repository<Project>();
         _knowledgeRepository = knowledgeRepository ?? new Repository<KnowledgeItem>();
+        _aiService = aiService ?? new OllamaAiService();
+        _pdfService = pdfService ?? new PdfService();
 
         Text = "Project Brain Lite — Proje Bilgi ve Geliştirici Oryantasyon Sistemi";
         StartPosition = FormStartPosition.CenterScreen;
@@ -90,6 +108,7 @@ public class MainForm : XtraForm
         _addProjectButton = CreateActionButton("btnNewProject", "Yeni Proje", 115);
         _editProjectButton = CreateActionButton("btnEditProject", "Düzenle", 100);
         _deleteProjectButton = CreateActionButton("btnDeleteProject", "Sil", 90);
+        _exportPdfButton = CreateActionButton("btnExportPdf", "PDF Olarak Kaydet", 145);
         _projectsStatusLabel = CreateStatusLabel("lblProjectsStatus");
 
         // Initialize Proje Bilgileri controls
@@ -104,8 +123,19 @@ public class MainForm : XtraForm
 
         // Initialize AI Asistan controls
         _aiProjectLookUp = CreateProjectLookUp("lkpAiProject");
+        _aiModelComboBox = new ComboBoxEdit { Name = "cmbAiModel" };
+        _refreshModelsButton = CreateActionButton("btnRefreshModels", "Yenile", 80);
         _aiQuestionMemo = new MemoEdit { Name = "memoAiQuestion", Dock = DockStyle.Fill };
         _askAiButton = CreateActionButton("btnAskAi", "Soru Sor", 115);
+        _aiLoadingIndicator = new MarqueeProgressBarControl
+        {
+            Name = "prgAiLoading",
+            Width = 180,
+            Height = 22,
+            Visible = false,
+            Margin = new Padding(10, 5, 0, 0)
+        };
+        _aiLoadingIndicator.Properties.Stopped = true;
         _aiAnswerMemo = new MemoEdit { Name = "memoAiAnswer", Dock = DockStyle.Fill };
         _aiStatusLabel = CreateStatusLabel("lblAiStatus");
 
@@ -117,6 +147,7 @@ public class MainForm : XtraForm
         Controls.Add(_tabControl);
 
         Load += OnMainFormLoad;
+        FormClosing += OnMainFormClosing;
     }
 
     /// <summary>
@@ -160,6 +191,7 @@ public class MainForm : XtraForm
         int? currentAiProjectId = GetSelectedProjectId(_aiProjectLookUp);
         if (currentAiProjectId != previousAiProjectId)
         {
+            CancelPendingAiRequest();
             _aiAnswerMemo.Text = string.Empty;
         }
 
@@ -198,9 +230,164 @@ public class MainForm : XtraForm
         UpdateKnowledgeState();
     }
 
-    private void OnMainFormLoad(object? sender, EventArgs e)
+    /// <summary>
+    /// Queries local Ollama for installed models and populates the model selector without blocking the UI.
+    /// </summary>
+    public async Task RefreshAvailableModelsAsync()
+    {
+        _refreshModelsButton.Enabled = false;
+        _aiStatusLabel.Text = "Yerel Ollama modelleri kontrol ediliyor...";
+
+        try
+        {
+            List<string> models = await _aiService.GetAvailableModelsAsync();
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            _availableModels = models;
+            PopulateModelSelector(models);
+
+            if (models.Count == 0)
+            {
+                _aiStatusLabel.Text = "Ollama çalışıyor ancak yüklü model bulunamadı. Önce bir model indirin.";
+            }
+            else
+            {
+                _aiStatusLabel.Text = $"Ollama hazır ({models.Count} model algılandı). Seçili model: {_aiService.SelectedModel}";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            _availableModels = new List<string>();
+            PopulateModelSelector(_availableModels);
+            _aiStatusLabel.Text = ex.Message;
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                _refreshModelsButton.Enabled = true;
+                UpdateAiState();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends the current question for the selected project to the AI service and displays the response safely.
+    /// </summary>
+    public async Task AskCurrentQuestionAsync()
+    {
+        Project? selectedProject = GetSelectedProjectFromSelector(_aiProjectLookUp);
+        if (selectedProject is null)
+        {
+            ShowWarning("Soru sormak için önce bir proje seçmelisiniz.");
+            return;
+        }
+
+        string question = _aiQuestionMemo.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            ShowWarning("Lütfen bir soru yazın.");
+            _aiQuestionMemo.Focus();
+            return;
+        }
+
+        string? selectedModel = _aiModelComboBox.EditValue?.ToString();
+        if (!string.IsNullOrWhiteSpace(selectedModel))
+        {
+            _aiService.SelectedModel = selectedModel;
+        }
+
+        List<KnowledgeItem> projectKnowledge;
+        try
+        {
+            projectKnowledge = _knowledgeRepository.Find(k => k.ProjectId == selectedProject.Id);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Proje bilgileri okunurken bir hata oluştu.", ex);
+            return;
+        }
+
+        CancelPendingAiRequest();
+        var cts = new CancellationTokenSource();
+        _aiRequestCts = cts;
+        int requestVersion = ++_aiRequestVersion;
+        int requestedProjectId = selectedProject.Id;
+
+        SetAiBusyState(true, $"'{selectedProject.Name}' projesi için AI yanıtı hazırlanıyor...");
+
+        try
+        {
+            string answer = await _aiService.AskAsync(
+                selectedProject,
+                projectKnowledge,
+                question,
+                cts.Token);
+
+            if (IsDisposed || requestVersion != _aiRequestVersion || GetSelectedProjectId(_aiProjectLookUp) != requestedProjectId)
+            {
+                return;
+            }
+
+            _aiAnswerMemo.Text = answer.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+            SetAiBusyState(false, $"Yanıt alındı — Model: {_aiService.SelectedModel}");
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Cancelled intentionally when switching projects or closing the window.
+        }
+        catch (ValidationException ex)
+        {
+            if (!IsDisposed && requestVersion == _aiRequestVersion)
+            {
+                SetAiBusyState(false, ex.Message);
+                ShowWarning(ex.Message);
+            }
+        }
+        catch (TimeoutException ex)
+        {
+            if (!IsDisposed && requestVersion == _aiRequestVersion)
+            {
+                SetAiBusyState(false, ex.Message);
+                ShowError("AI isteği zaman aşımına uğradı.", ex);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && requestVersion == _aiRequestVersion)
+            {
+                SetAiBusyState(false, ex.Message);
+                ShowError("AI yanıtı alınamadı.", ex);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiRequestCts, cts))
+            {
+                _aiRequestCts = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async void OnMainFormLoad(object? sender, EventArgs e)
     {
         RefreshProjects();
+        await RefreshAvailableModelsAsync();
+    }
+
+    private void OnMainFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        CancelPendingAiRequest();
     }
 
     private void BuildProjectsTab()
@@ -227,6 +414,7 @@ public class MainForm : XtraForm
         toolbar.Controls.Add(_addProjectButton);
         toolbar.Controls.Add(_editProjectButton);
         toolbar.Controls.Add(_deleteProjectButton);
+        toolbar.Controls.Add(_exportPdfButton);
 
         ConfigureReadOnlyGrid(_projectsGridView);
         _projectsGridView.Columns.AddRange(new[]
@@ -245,6 +433,7 @@ public class MainForm : XtraForm
         _addProjectButton.Click += OnAddProjectClick;
         _editProjectButton.Click += OnEditProjectClick;
         _deleteProjectButton.Click += OnDeleteProjectClick;
+        _exportPdfButton.Click += OnExportPdfClick;
 
         layout.Controls.Add(toolbar, 0, 0);
         layout.Controls.Add(_projectsGrid, 0, 1);
@@ -343,22 +532,25 @@ public class MainForm : XtraForm
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 110F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var projectBar = new TableLayoutPanel
+        var selectorBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 2,
+            ColumnCount = 5,
             RowCount = 1,
             Margin = new Padding(0, 0, 0, 10)
         };
-        projectBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        projectBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        selectorBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var projectLabel = new LabelControl
         {
@@ -369,11 +561,32 @@ public class MainForm : XtraForm
         projectLabel.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
 
         _aiProjectLookUp.Dock = DockStyle.Fill;
-        _aiProjectLookUp.Margin = new Padding(0, 2, 0, 0);
+        _aiProjectLookUp.Margin = new Padding(0, 2, 12, 0);
         _aiProjectLookUp.EditValueChanged += OnAiProjectChanged;
 
-        projectBar.Controls.Add(projectLabel, 0, 0);
-        projectBar.Controls.Add(_aiProjectLookUp, 1, 0);
+        var modelLabel = new LabelControl
+        {
+            Text = "Model:",
+            AutoSizeMode = LabelAutoSizeMode.Default,
+            Margin = new Padding(0, 7, 8, 0)
+        };
+        modelLabel.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+
+        _aiModelComboBox.Dock = DockStyle.Fill;
+        _aiModelComboBox.Margin = new Padding(0, 2, 8, 0);
+        _aiModelComboBox.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        _aiModelComboBox.Properties.NullText = "Model algılanmadı";
+        _aiModelComboBox.EditValueChanged += OnAiModelChanged;
+
+        _refreshModelsButton.Margin = new Padding(0, 0, 0, 0);
+        _refreshModelsButton.Height = 26;
+        _refreshModelsButton.Click += async (_, _) => await RefreshAvailableModelsAsync();
+
+        selectorBar.Controls.Add(projectLabel, 0, 0);
+        selectorBar.Controls.Add(_aiProjectLookUp, 1, 0);
+        selectorBar.Controls.Add(modelLabel, 2, 0);
+        selectorBar.Controls.Add(_aiModelComboBox, 3, 0);
+        selectorBar.Controls.Add(_refreshModelsButton, 4, 0);
 
         var questionLabel = CreateSectionLabel("Soru");
         _aiQuestionMemo.Properties.NullValuePrompt = "Seçili proje hakkında sorunuzu yazın...";
@@ -387,19 +600,10 @@ public class MainForm : XtraForm
             WrapContents = false,
             Margin = new Padding(0, 0, 0, 10)
         };
-        _askAiButton.Enabled = false;
-        _askAiButton.ToolTip = "Yapay zekâ entegrasyonu Faz 3 kapsamında etkinleştirilecektir.";
-
-        var phaseNoticeLabel = new LabelControl
-        {
-            Text = "AI soru-cevap işlevi Faz 3 (Ollama entegrasyonu) kapsamında etkinleştirilecektir.",
-            AutoSizeMode = LabelAutoSizeMode.Default,
-            Margin = new Padding(10, 8, 0, 0)
-        };
-        phaseNoticeLabel.Appearance.ForeColor = Color.DimGray;
+        _askAiButton.Click += async (_, _) => await AskCurrentQuestionAsync();
 
         askBar.Controls.Add(_askAiButton);
-        askBar.Controls.Add(phaseNoticeLabel);
+        askBar.Controls.Add(_aiLoadingIndicator);
 
         var answerLabel = CreateSectionLabel("Yanıt");
         _aiAnswerMemo.Properties.ReadOnly = true;
@@ -407,7 +611,7 @@ public class MainForm : XtraForm
         _aiAnswerMemo.Properties.NullValuePromptShowForEmptyValue = true;
         _aiAnswerMemo.Margin = new Padding(0, 2, 0, 6);
 
-        layout.Controls.Add(projectBar, 0, 0);
+        layout.Controls.Add(selectorBar, 0, 0);
         layout.Controls.Add(questionLabel, 0, 1);
         layout.Controls.Add(_aiQuestionMemo, 0, 2);
         layout.Controls.Add(askBar, 0, 3);
@@ -503,6 +707,48 @@ public class MainForm : XtraForm
         }
     }
 
+    private void OnExportPdfClick(object? sender, EventArgs e)
+    {
+        Project? selected = GetSelectedProject();
+        if (selected is null)
+        {
+            ShowWarning("PDF olarak kaydetmek için önce bir proje seçmelisiniz.");
+            return;
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = "Proje Raporunu PDF Olarak Kaydet",
+            Filter = "PDF Dosyaları (*.pdf)|*.pdf",
+            DefaultExt = "pdf",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = BuildSafePdfFileName(selected.Name)
+        };
+
+        if (saveDialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            List<KnowledgeItem> items = _knowledgeRepository.Find(k => k.ProjectId == selected.Id);
+            _pdfService.ExportProjectToPdf(selected, items, saveDialog.FileName);
+
+            XtraMessageBox.Show(
+                this,
+                $"Proje raporu PDF olarak başarıyla kaydedildi:\n{saveDialog.FileName}",
+                "PDF Dışa Aktarma",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowError("PDF raporu kaydedilirken bir hata oluştu.", ex);
+        }
+    }
+
     private void OnKnowledgeProjectChanged(object? sender, EventArgs e)
     {
         if (_isUpdatingProjectSelectors)
@@ -520,7 +766,20 @@ public class MainForm : XtraForm
             return;
         }
 
+        CancelPendingAiRequest();
         _aiAnswerMemo.Text = string.Empty;
+        UpdateAiState();
+    }
+
+    private void OnAiModelChanged(object? sender, EventArgs e)
+    {
+        if (_isUpdatingModels)
+        {
+            return;
+        }
+
+        string selectedModel = _aiModelComboBox.EditValue?.ToString() ?? string.Empty;
+        _aiService.SelectedModel = selectedModel;
         UpdateAiState();
     }
 
@@ -616,6 +875,83 @@ public class MainForm : XtraForm
         }
     }
 
+    private void PopulateModelSelector(List<string> models)
+    {
+        _isUpdatingModels = true;
+        try
+        {
+            _aiModelComboBox.Properties.Items.Clear();
+            foreach (string model in models)
+            {
+                _aiModelComboBox.Properties.Items.Add(model);
+            }
+
+            if (models.Count == 0)
+            {
+                _aiModelComboBox.EditValue = null;
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_aiService.SelectedModel) &&
+                models.Contains(_aiService.SelectedModel, StringComparer.OrdinalIgnoreCase))
+            {
+                string exact = models.First(m => m.Equals(_aiService.SelectedModel, StringComparison.OrdinalIgnoreCase));
+                _aiModelComboBox.EditValue = exact;
+                _aiService.SelectedModel = exact;
+            }
+            else
+            {
+                _aiModelComboBox.EditValue = models[0];
+                _aiService.SelectedModel = models[0];
+            }
+        }
+        finally
+        {
+            _isUpdatingModels = false;
+        }
+    }
+
+    private void CancelPendingAiRequest()
+    {
+        _aiRequestVersion++;
+
+        CancellationTokenSource? existing = _aiRequestCts;
+        _aiRequestCts = null;
+        if (existing is not null)
+        {
+            try
+            {
+                existing.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed by completing task.
+            }
+        }
+
+        if (_isAiBusy && !IsDisposed)
+        {
+            SetAiBusyState(false);
+        }
+    }
+
+    private void SetAiBusyState(bool busy, string? statusMessage = null)
+    {
+        _isAiBusy = busy;
+        _aiLoadingIndicator.Visible = busy;
+        _aiLoadingIndicator.Properties.Stopped = !busy;
+        _aiQuestionMemo.Properties.ReadOnly = busy;
+        _aiModelComboBox.Enabled = !busy;
+        _refreshModelsButton.Enabled = !busy;
+
+        if (!string.IsNullOrWhiteSpace(statusMessage))
+        {
+            _aiStatusLabel.Text = statusMessage;
+        }
+
+        UpdateAiState();
+    }
+
     private Project? GetSelectedProject()
     {
         return _projectsGridView.GetFocusedRow() as Project;
@@ -697,6 +1033,7 @@ public class MainForm : XtraForm
         bool hasSelection = GetSelectedProject() is not null;
         _editProjectButton.Enabled = hasSelection;
         _deleteProjectButton.Enabled = hasSelection;
+        _exportPdfButton.Enabled = hasSelection;
 
         _projectsStatusLabel.Text = _projects.Count == 0
             ? "Henüz kayıtlı proje yok. 'Yeni Proje' düğmesi ile ilk projeyi ekleyebilirsiniz."
@@ -731,13 +1068,16 @@ public class MainForm : XtraForm
 
     private void UpdateAiState()
     {
-        // AI functionality remains disabled until Phase 3.
-        _askAiButton.Enabled = false;
-
         Project? selectedProject = GetSelectedProjectFromSelector(_aiProjectLookUp);
-        _aiStatusLabel.Text = selectedProject is null
-            ? "Proje seçilmedi. AI Asistan Faz 3 kapsamında etkinleştirilecektir."
-            : $"Seçili proje: '{selectedProject.Name}'. AI Asistan Faz 3 kapsamında etkinleştirilecektir.";
+        bool hasProject = selectedProject is not null;
+        _askAiButton.Enabled = hasProject && !_isAiBusy;
+
+        if (!_isAiBusy && string.IsNullOrWhiteSpace(_aiStatusLabel.Text))
+        {
+            _aiStatusLabel.Text = hasProject
+                ? $"Seçili proje: '{selectedProject!.Name}'."
+                : "Soru sormak için önce bir proje seçin.";
+        }
     }
 
     private void ShowWarning(string message)
@@ -753,6 +1093,19 @@ public class MainForm : XtraForm
             "Hata",
             MessageBoxButtons.OK,
             MessageBoxIcon.Error);
+    }
+
+    private static string BuildSafePdfFileName(string projectName)
+    {
+        char[] invalidChars = Path.GetInvalidFileNameChars();
+        string cleaned = new string(projectName
+            .Trim()
+            .Select(ch => invalidChars.Contains(ch) ? '_' : ch)
+            .ToArray());
+
+        return string.IsNullOrWhiteSpace(cleaned)
+            ? "ProjeRaporu.pdf"
+            : $"{cleaned}_Raporu.pdf";
     }
 
     private static PanelControl CreateTabContainer()

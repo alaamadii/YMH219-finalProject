@@ -1,4 +1,4 @@
-# System diagrams (updated through Phase 2)
+# System diagrams (updated through Phase 3)
 
 ## ER (implemented in Phase 1)
 ```mermaid
@@ -22,7 +22,7 @@ erDiagram
  }
 ```
 
-## Class (Phase 1 & Phase 2 implemented; Phase 3 services planned)
+## Class (implemented through Phase 3)
 ```mermaid
 classDiagram
  class BaseEntity {
@@ -61,18 +61,24 @@ classDiagram
  class Repository~T~
  class AppDbContext
  class DatabaseInitializer
+ class IAiService {
+  <<interface>>
+  +string Endpoint
+  +string SelectedModel
+  +GetAvailableModelsAsync() Task~List~string~~
+  +AskAsync(Project, List~KnowledgeItem~, string) Task~string~
+ }
+ class OllamaAiService {
+  +BuildSystemPrompt() string
+  +BuildUserPrompt(Project, List~KnowledgeItem~, string) string
+ }
+ class PdfService {
+  +ExportProjectToPdf(Project, List~KnowledgeItem~, string)
+  +BuildProjectReport(Project, List~KnowledgeItem~) XtraReport
+ }
  class MainForm
  class ProjectForm
  class KnowledgeForm
- class IAiService {
-  <<interface - Phase 3 planned>>
- }
- class OllamaAiService {
-  <<Phase 3 planned>>
- }
- class PdfService {
-  <<Phase 3 planned>>
- }
 
  BaseEntity <|-- Project
  BaseEntity <|-- KnowledgeItem
@@ -80,26 +86,31 @@ classDiagram
  IRepository <|.. Repository
  Repository --> AppDbContext
  DatabaseInitializer --> AppDbContext
+ IAiService <|.. OllamaAiService
  MainForm --> IRepository
+ MainForm --> IAiService
+ MainForm --> PdfService
  MainForm --> ProjectForm : opens modal
  MainForm --> KnowledgeForm : opens modal
- IAiService <|.. OllamaAiService
- MainForm ..> IAiService : Phase 3
- MainForm ..> PdfService : Phase 3
 ```
 
 ## Activity
 ```mermaid
 flowchart TD
- A[Launch & DatabaseInitializer.Initialize] --> B[Load MainForm with 3 tabs]
+ A[Launch & DatabaseInitializer.Initialize] --> B[Load MainForm & detect Ollama models]
  B --> C{Action}
  C --> D[Projeler: Add/Edit/Delete via ProjectForm]
  C --> E[Proje Bilgileri: Select project & manage KnowledgeForm]
- C --> F[AI Asistan: Phase 3 pending - disabled]
+ C --> F[AI Asistan: Select project/model & ask question]
+ C --> P[Projeler: Export PDF via SaveFileDialog]
  D --> G{Valid input?}
  E --> G
  G -->|Yes| H[Save via Repository & refresh grids/selectors]
  G -->|No| I[Show Turkish validation warning]
+ F --> J[Load selected project knowledge only]
+ J --> K[Async HTTP POST to Ollama /api/chat]
+ K --> L[Display Turkish answer or clear error]
+ P --> M[Build XtraReport & save Turkish PDF]
 ```
 
 ## Use case (PlantUML)
@@ -107,10 +118,10 @@ flowchart TD
 @startuml
 actor Developer
 rectangle ProjectBrainLite {
- usecase "Manage projects (Implemented)" as P
- usecase "Manage knowledge (Implemented)" as K
- usecase "Ask AI (Phase 3 planned)" as A
- usecase "Export PDF (Phase 3 planned)" as R
+ usecase "Manage projects" as P
+ usecase "Manage knowledge" as K
+ usecase "Ask AI (Ollama)" as A
+ usecase "Export PDF (XtraReports)" as R
 }
 Developer --> P
 Developer --> K
@@ -119,33 +130,37 @@ Developer --> R
 @enduml
 ```
 
-## Sequence (Phase 2 CRUD implemented; Phase 3 AI planned)
+## Sequence (AI Q&A flow — implemented in Phase 3)
 ```mermaid
 sequenceDiagram
  actor User
- participant UI as MainForm / ModalForm
- participant Repo as Repository~T~
- participant DB as AppDbContext (SQLite)
- User->>UI: Add / Edit / Delete record
- UI->>UI: Validate() with Turkish messages
- UI->>Repo: Add / Update / Delete
- Repo->>DB: Short-lived DbContext SaveChanges()
- DB-->>Repo: Persisted result
- Repo-->>UI: Updated state
- UI-->>User: Refresh GridControl and LookUpEdit
+ participant UI as MainForm
+ participant Repo as Repository~KnowledgeItem~
+ participant AI as OllamaAiService
+ participant LLM as Local Ollama (11434)
+ User->>UI: Select project, choose model, click Soru Sor
+ UI->>Repo: Find(k => k.ProjectId == selectedProject.Id)
+ Repo-->>UI: Selected project knowledge only
+ UI->>AI: AskAsync(project, knowledge, question, ct)
+ AI->>LLM: POST /api/chat (Turkish prompt + data block)
+ LLM-->>AI: Grounded Turkish answer or HTTP/timeout error
+ AI-->>UI: Result (discarded if project changed)
+ UI-->>User: Display read-only answer or clear Turkish error
 ```
 
-## Interaction / communication (planned full flow through Phase 3)
+## Interaction / communication
 ```mermaid
 flowchart LR
- U[Developer] -->|1 Select / CRUD| F[MainForm]
- F -->|2 Repository call| R[Repository]
+ U[Developer] -->|1 Select / Ask / Export| F[MainForm]
+ F -->|2 Repository CRUD| R[Repository]
  R -->|2.1 Short-lived context| D[(SQLite in LocalAppData)]
- F -.->|3 Phase 3 AI| A[OllamaAiService]
- A -.->|3.1 HTTP localhost:11434| O[Ollama]
- O -.->|3.2 Result| A
- A -.->|4 Result| F
- F -->|5 Display| U
+ F -->|3 AskAsync| A[OllamaAiService]
+ A -->|3.1 HTTP localhost:11434| O[Ollama]
+ O -->|3.2 JSON response| A
+ A -->|4 Turkish answer| F
+ F -->|5 ExportProjectToPdf| P[PdfService / XtraReports]
+ P -->|5.1 Write .pdf| PDF[(PDF File)]
+ F -->|6 Display result| U
 ```
 
 ## Gantt (relative hours)
@@ -158,7 +173,7 @@ gantt
  Environment (Done) :done, a, 09:00, 30m
  Data (Done) :done, b, after a, 90m
  UI (Done) :done, c, after b, 90m
- AI and PDF :d, after c, 90m
+ AI and PDF (Done) :done, d, after c, 90m
  Tests :e, after d, 60m
  section Delivery
  Report :f, after e, 180m

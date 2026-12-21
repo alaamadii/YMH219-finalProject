@@ -8,11 +8,12 @@ using Microsoft.Data.Sqlite;
 using ProjectBrainLite.Data;
 using ProjectBrainLite.Forms;
 using ProjectBrainLite.Models;
+using ProjectBrainLite.Services;
 
 namespace ProjectBrainLite.Tests;
 
 /// <summary>
-/// Automated STA WinForms UI verification tests for Phase 2 DevExpress forms and workflows.
+/// Automated STA WinForms UI verification tests for DevExpress forms, CRUD refresh, AI state, and PDF button states.
 /// </summary>
 public class UiWorkflowTests : IDisposable
 {
@@ -48,8 +49,9 @@ public class UiWorkflowTests : IDisposable
         {
             var projectRepo = new Repository<Project>(_databasePath);
             var knowledgeRepo = new Repository<KnowledgeItem>(_databasePath);
+            var stubAi = new StubAiService(new[] { "qwen2.5:1.5b" });
 
-            using var form = new MainForm(projectRepo, knowledgeRepo);
+            using var form = new MainForm(projectRepo, knowledgeRepo, stubAi);
             form.Show();
             Application.DoEvents();
 
@@ -62,6 +64,7 @@ public class UiWorkflowTests : IDisposable
             Assert.True(FindControl<SimpleButton>(form, "btnNewProject").Enabled);
             Assert.False(FindControl<SimpleButton>(form, "btnEditProject").Enabled);
             Assert.False(FindControl<SimpleButton>(form, "btnDeleteProject").Enabled);
+            Assert.False(FindControl<SimpleButton>(form, "btnExportPdf").Enabled);
 
             Assert.False(FindControl<SimpleButton>(form, "btnAddKnowledge").Enabled);
             Assert.False(FindControl<SimpleButton>(form, "btnEditKnowledge").Enabled);
@@ -83,6 +86,7 @@ public class UiWorkflowTests : IDisposable
         {
             var projectRepo = new Repository<Project>(_databasePath);
             var knowledgeRepo = new Repository<KnowledgeItem>(_databasePath);
+            var stubAi = new StubAiService(new[] { "qwen2.5:1.5b" });
 
             Project projectA = projectRepo.Add(new Project
             {
@@ -113,7 +117,7 @@ public class UiWorkflowTests : IDisposable
                 Content = "Üç sekmeli WinForms yapısı."
             });
 
-            using var form = new MainForm(projectRepo, knowledgeRepo);
+            using var form = new MainForm(projectRepo, knowledgeRepo, stubAi);
             form.Show();
             Application.DoEvents();
 
@@ -122,6 +126,7 @@ public class UiWorkflowTests : IDisposable
             Assert.Equal(2, projectsView.DataRowCount);
             Assert.True(FindControl<SimpleButton>(form, "btnEditProject").Enabled);
             Assert.True(FindControl<SimpleButton>(form, "btnDeleteProject").Enabled);
+            Assert.True(FindControl<SimpleButton>(form, "btnExportPdf").Enabled);
 
             var knowledgeLookUp = FindControl<LookUpEdit>(form, "lkpKnowledgeProject");
             var knowledgeGrid = FindControl<GridControl>(form, "gridKnowledge");
@@ -147,7 +152,7 @@ public class UiWorkflowTests : IDisposable
             aiLookUp.EditValue = projectB.Id;
             Application.DoEvents();
             Assert.Equal(string.Empty, aiAnswer.Text);
-            Assert.False(FindControl<SimpleButton>(form, "btnAskAi").Enabled);
+            Assert.True(FindControl<SimpleButton>(form, "btnAskAi").Enabled);
 
             projectRepo.Delete(projectB.Id);
             form.RefreshProjects();
@@ -155,6 +160,58 @@ public class UiWorkflowTests : IDisposable
             Assert.Equal(1, projectsView.DataRowCount);
             Assert.Equal(projectA.Id, knowledgeLookUp.EditValue);
             Assert.Equal("Alfa Kurulum", knowledgeView.GetRowCellValue(0, nameof(KnowledgeItem.Title)));
+
+            form.Close();
+        });
+    }
+
+    [Fact]
+    public void MainForm_SwitchingProjectDuringPendingAiRequest_PreventsStaleResponse()
+    {
+        RunOnStaThread(() =>
+        {
+            var projectRepo = new Repository<Project>(_databasePath);
+            var knowledgeRepo = new Repository<KnowledgeItem>(_databasePath);
+
+            Project projectA = projectRepo.Add(new Project { Name = "Proje A" });
+            Project projectB = projectRepo.Add(new Project { Name = "Proje B" });
+
+            var tcs = new TaskCompletionSource<string>();
+            var stubAi = new StubAiService(new[] { "qwen2.5:1.5b" }, (_, _, _, token) =>
+            {
+                token.Register(() => tcs.TrySetCanceled(token));
+                return tcs.Task;
+            });
+
+            using var form = new MainForm(projectRepo, knowledgeRepo, stubAi);
+            form.Show();
+            Application.DoEvents();
+
+            var aiLookUp = FindControl<LookUpEdit>(form, "lkpAiProject");
+            var aiQuestion = FindControl<MemoEdit>(form, "memoAiQuestion");
+            var aiAnswer = FindControl<MemoEdit>(form, "memoAiAnswer");
+
+            aiLookUp.EditValue = projectA.Id;
+            aiQuestion.Text = "Proje A hakkında bilgi ver";
+            Application.DoEvents();
+
+            Task askTask = form.AskCurrentQuestionAsync();
+            Application.DoEvents();
+
+            // Switch to Project B before Project A finishes responding.
+            aiLookUp.EditValue = projectB.Id;
+            Application.DoEvents();
+            tcs.TrySetResult("Eski Proje A yanıtı");
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!askTask.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                Application.DoEvents();
+                Thread.Sleep(15);
+            }
+
+            Assert.True(askTask.IsCompleted);
+            Assert.Equal(string.Empty, aiAnswer.Text);
 
             form.Close();
         });
@@ -253,6 +310,44 @@ public class UiWorkflowTests : IDisposable
         if (captured is not null)
         {
             throw new Exception("STA UI test failed.", captured);
+        }
+    }
+
+    private sealed class StubAiService : IAiService
+    {
+        private readonly List<string> _models;
+        private readonly Func<Project, List<KnowledgeItem>, string, CancellationToken, Task<string>>? _askHandler;
+
+        public StubAiService(
+            IEnumerable<string> models,
+            Func<Project, List<KnowledgeItem>, string, CancellationToken, Task<string>>? askHandler = null)
+        {
+            _models = models.ToList();
+            SelectedModel = _models.FirstOrDefault() ?? string.Empty;
+            _askHandler = askHandler;
+        }
+
+        public string Endpoint => OllamaAiService.DefaultEndpoint;
+
+        public string SelectedModel { get; set; }
+
+        public Task<List<string>> GetAvailableModelsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_models.ToList());
+        }
+
+        public Task<string> AskAsync(
+            Project project,
+            List<KnowledgeItem> knowledgeItems,
+            string question,
+            CancellationToken cancellationToken = default)
+        {
+            if (_askHandler is not null)
+            {
+                return _askHandler(project, knowledgeItems, question, cancellationToken);
+            }
+
+            return Task.FromResult($"Yanıt: {project.Name}");
         }
     }
 }
