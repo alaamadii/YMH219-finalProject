@@ -304,6 +304,47 @@ public class DataLayerTests : IDisposable
     }
 
     [Fact]
+    public void DatabaseInitializer_UpgradesExistingDatabaseMissingLocalPathColumn()
+    {
+        string legacyDir = Path.Combine(_tempDirectory, "legacy");
+        Directory.CreateDirectory(legacyDir);
+        string legacyDb = Path.Combine(legacyDir, "legacy.db");
+
+        using (var conn = new SqliteConnection($"Data Source={legacyDb}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                CREATE TABLE Projects (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name TEXT NOT NULL,
+                    Description TEXT NOT NULL,
+                    Technologies TEXT NOT NULL,
+                    GitHubUrl TEXT NULL,
+                    CreatedAt TEXT NOT NULL
+                );
+                INSERT INTO Projects (Name, Description, Technologies, GitHubUrl, CreatedAt)
+                VALUES ('Eski Proje', 'Açıklama', 'C#', NULL, '2026-12-21 10:00:00');";
+            cmd.ExecuteNonQuery();
+        }
+
+        DatabaseInitializer.Initialize(legacyDb);
+
+        var repo = new Repository<Project>(legacyDb);
+        List<Project> all = repo.GetAll();
+        Assert.Single(all);
+        Assert.Equal("Eski Proje", all[0].Name);
+        Assert.Null(all[0].LocalPath);
+
+        all[0].LocalPath = @"C:\Projects\EskiProje";
+        repo.Update(all[0]);
+
+        Project? reloaded = repo.GetById(all[0].Id);
+        Assert.NotNull(reloaded);
+        Assert.Equal(@"C:\Projects\EskiProje", reloaded.LocalPath);
+    }
+
+    [Fact]
     public void EmptyDatabaseAndMissingRecords_HandledWithoutCrash()
     {
         var projectRepository = new Repository<Project>(_databasePath);

@@ -59,6 +59,7 @@ public class MainForm : XtraForm
     private readonly LabelControl _detailDescriptionValue;
     private readonly LabelControl _detailTechnologiesValue;
     private readonly HyperlinkLabelControl _detailGitHubLink;
+    private readonly LabelControl _detailLocalPathValue;
     private readonly LabelControl _projectsStatusLabel;
 
     // Proje Bilgileri tab controls
@@ -68,6 +69,7 @@ public class MainForm : XtraForm
     private readonly SimpleButton _addKnowledgeButton;
     private readonly SimpleButton _editKnowledgeButton;
     private readonly SimpleButton _deleteKnowledgeButton;
+    private readonly SimpleButton _importFolderDocsButton;
     private readonly LabelControl _knowledgePreviewTitle;
     private readonly MemoEdit _knowledgePreviewContent;
     private readonly LabelControl _knowledgeStatusLabel;
@@ -99,7 +101,7 @@ public class MainForm : XtraForm
     {
         _projectRepository = projectRepository ?? new Repository<Project>();
         _knowledgeRepository = knowledgeRepository ?? new Repository<KnowledgeItem>();
-        _aiService = aiService ?? new OllamaAiService();
+        _aiService = aiService ?? GeminiAiService.CreateDefaultService();
         _pdfService = pdfService ?? new PdfService();
 
         Text = "Project Brain Lite — Proje Bilgi ve Geliştirici Oryantasyon Sistemi";
@@ -153,6 +155,7 @@ public class MainForm : XtraForm
         };
         _detailGitHubLink.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F, FontStyle.Regular);
         _detailGitHubLink.HyperlinkClick += OnGitHubLinkClick;
+        _detailLocalPathValue = CreateDetailValueLabel("lblDetailLocalPath");
         _projectsStatusLabel = CreateStatusLabel("lblProjectsStatus");
 
         // Proje Bilgileri tab controls
@@ -163,6 +166,7 @@ public class MainForm : XtraForm
         _addKnowledgeButton = UiTheme.CreatePrimaryButton("btnAddKnowledge", "Bilgi Ekle", 116, UiTheme.CreateIcon("plus", Color.White, 14));
         _editKnowledgeButton = UiTheme.CreateSecondaryButton("btnEditKnowledge", "Düzenle", 104, UiTheme.CreateIcon("edit", UiTheme.TextSecondary, 14));
         _deleteKnowledgeButton = UiTheme.CreateSecondaryButton("btnDeleteKnowledge", "Sil", 84, UiTheme.CreateIcon("trash", UiTheme.TextSecondary, 14));
+        _importFolderDocsButton = UiTheme.CreateSecondaryButton("btnImportFolderDocs", "Klasörden Tara", 142, UiTheme.CreateIcon("folder", UiTheme.TextSecondary, 14));
         _knowledgePreviewTitle = new LabelControl
         {
             Name = "lblKnowledgePreviewTitle",
@@ -193,7 +197,7 @@ public class MainForm : XtraForm
         _refreshModelsButton = UiTheme.CreateSecondaryButton("btnRefreshModels", "", 36, UiTheme.CreateIcon("refresh", UiTheme.TextSecondary, 15));
         _refreshModelsButton.Height = 30;
         _refreshModelsButton.Margin = new Padding(0);
-        _refreshModelsButton.ToolTip = "Yerel Ollama modellerini yenile";
+        _refreshModelsButton.ToolTip = "Kullanılabilir AI modellerini yenile";
         _refreshModelsButton.ImageOptions.ImageToTextAlignment = ImageAlignToText.None;
         _refreshModelsButton.ImageOptions.Location = ImageLocation.MiddleCenter;
 
@@ -341,12 +345,13 @@ public class MainForm : XtraForm
     }
 
     /// <summary>
-    /// Queries local Ollama for installed models and populates the model selector without blocking the UI.
+    /// Queries the active AI service for available models and populates the model selector without blocking the UI.
     /// </summary>
     public async Task RefreshAvailableModelsAsync()
     {
+        string providerName = _aiService is GeminiAiService ? "Gemini" : "Ollama";
         _refreshModelsButton.Enabled = false;
-        _aiStatusLabel.Text = "Yerel Ollama modelleri kontrol ediliyor...";
+        _aiStatusLabel.Text = $"{providerName} modelleri kontrol ediliyor...";
 
         try
         {
@@ -361,11 +366,11 @@ public class MainForm : XtraForm
 
             if (models.Count == 0)
             {
-                _aiStatusLabel.Text = "Ollama çalışıyor ancak yüklü model bulunamadı. Önce bir model indirin.";
+                _aiStatusLabel.Text = $"{providerName} erişilebilir ancak kullanılabilir model bulunamadı.";
             }
             else
             {
-                _aiStatusLabel.Text = $"Ollama hazır ({models.Count} model algılandı) — Seçili model: {_aiService.SelectedModel}";
+                _aiStatusLabel.Text = $"{providerName} hazır ({models.Count} model algılandı) — Seçili model: {_aiService.SelectedModel}";
             }
         }
         catch (Exception ex)
@@ -641,7 +646,7 @@ public class MainForm : XtraForm
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 182F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 206F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         PanelControl pageHeader = UiTheme.CreatePageHeader(
@@ -701,16 +706,17 @@ public class MainForm : XtraForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 5,
+            RowCount = 6,
             BackColor = UiTheme.CardBackground
         };
-        detailsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
+        detailsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115F));
         detailsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
         detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
         detailsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
-        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+        detailsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
 
         var detailsHeading = new LabelControl
         {
@@ -731,6 +737,8 @@ public class MainForm : XtraForm
         detailsLayout.Controls.Add(_detailTechnologiesValue, 1, 3);
         detailsLayout.Controls.Add(CreateDetailKeyLabel("GitHub:"), 0, 4);
         detailsLayout.Controls.Add(_detailGitHubLink, 1, 4);
+        detailsLayout.Controls.Add(CreateDetailKeyLabel("Proje Dosyası:"), 0, 5);
+        detailsLayout.Controls.Add(_detailLocalPathValue, 1, 5);
         detailsCard.Controls.Add(detailsLayout);
 
         layout.Controls.Add(pageHeader, 0, 0);
@@ -800,6 +808,7 @@ public class MainForm : XtraForm
         actionButtons.Controls.Add(_addKnowledgeButton);
         actionButtons.Controls.Add(_editKnowledgeButton);
         actionButtons.Controls.Add(_deleteKnowledgeButton);
+        actionButtons.Controls.Add(_importFolderDocsButton);
 
         UiTheme.StyleGridView(_knowledgeGridView);
         _knowledgeGridView.Columns.AddRange(new[]
@@ -817,6 +826,7 @@ public class MainForm : XtraForm
         _addKnowledgeButton.Click += OnAddKnowledgeClick;
         _editKnowledgeButton.Click += OnEditKnowledgeClick;
         _deleteKnowledgeButton.Click += OnDeleteKnowledgeClick;
+        _importFolderDocsButton.Click += OnImportFolderDocsClick;
 
         // Bottom Knowledge Preview card matching mockup
         PanelControl previewCard = UiTheme.CreateCardPanel();
@@ -1077,7 +1087,18 @@ public class MainForm : XtraForm
         try
         {
             Project saved = _projectRepository.Add(dialog.ProjectData);
+            int syncedCount = SyncKnowledgeFromLocalPath(saved);
             RefreshProjects(saved.Id);
+
+            if (syncedCount > 0)
+            {
+                XtraMessageBox.Show(
+                    this,
+                    $"Proje kaydedildi ve yerel klasörden {syncedCount} doküman 'Proje Bilgileri' sekmesine aktarıldı.",
+                    "Klasör Dokümanları Aktarıldı",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
         }
         catch (ValidationException ex)
         {
@@ -1106,7 +1127,18 @@ public class MainForm : XtraForm
         try
         {
             _projectRepository.Update(dialog.ProjectData);
+            int syncedCount = SyncKnowledgeFromLocalPath(dialog.ProjectData);
             RefreshProjects(selected.Id);
+
+            if (syncedCount > 0)
+            {
+                XtraMessageBox.Show(
+                    this,
+                    $"Proje güncellendi ve yerel klasörden {syncedCount} doküman 'Proje Bilgileri' sekmesine aktarıldı.",
+                    "Klasör Dokümanları Aktarıldı",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
         }
         catch (ValidationException ex)
         {
@@ -1284,6 +1316,110 @@ public class MainForm : XtraForm
         {
             ShowError("Bilgi kaydı güncellenirken bir hata oluştu.", ex);
         }
+    }
+
+    private void OnImportFolderDocsClick(object? sender, EventArgs e)
+    {
+        Project? selectedProject = GetSelectedProjectFromSelector(_knowledgeProjectLookUp);
+        if (selectedProject is null)
+        {
+            ShowWarning("Doküman taramak için önce bir proje seçmelisiniz.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(selectedProject.LocalPath))
+        {
+            ShowWarning("Bu proje için yerel bir klasör veya dosya seçilmemiş. 'Projeler' sekmesinden 'Düzenle' ile proje klasörünü seçebilirsiniz.");
+            return;
+        }
+
+        try
+        {
+            int syncedCount = SyncKnowledgeFromLocalPath(selectedProject);
+            RefreshProjects(selectedProject.Id);
+
+            XtraMessageBox.Show(
+                this,
+                syncedCount > 0
+                    ? $"'{selectedProject.Name}' klasöründen {syncedCount} doküman kaydı 'Proje Bilgileri' listesine aktarıldı/güncellendi."
+                    : "Klasördeki tüm dokümanlar zaten güncel veya aktarılacak yeni doküman bulunamadı.",
+                "Klasörden Doküman Tarama",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Klasörden dokümanlar aktarılırken bir hata oluştu.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Scans the project's local folder/file and imports documentation entries into <see cref="KnowledgeItem"/> records without duplicates.
+    /// </summary>
+    /// <param name="project">The project whose <see cref="Project.LocalPath"/> should be scanned.</param>
+    /// <returns>The number of added or updated knowledge records.</returns>
+    public int SyncKnowledgeFromLocalPath(Project project)
+    {
+        if (project is null || project.Id <= 0 || string.IsNullOrWhiteSpace(project.LocalPath))
+        {
+            return 0;
+        }
+
+        // Populate blank Description / Technologies automatically from folder metadata if available.
+        if (string.IsNullOrWhiteSpace(project.Description) || string.IsNullOrWhiteSpace(project.Technologies))
+        {
+            (string detectedDesc, string detectedTech) = ProjectFileReader.InspectProjectMetadata(project.LocalPath);
+            bool metadataChanged = false;
+
+            if (string.IsNullOrWhiteSpace(project.Description) && !string.IsNullOrWhiteSpace(detectedDesc))
+            {
+                project.Description = detectedDesc;
+                metadataChanged = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(project.Technologies) && !string.IsNullOrWhiteSpace(detectedTech))
+            {
+                project.Technologies = detectedTech;
+                metadataChanged = true;
+            }
+
+            if (metadataChanged)
+            {
+                _projectRepository.Update(project);
+            }
+        }
+
+        List<KnowledgeItem> extracted = ProjectFileReader.ExtractKnowledgeItems(project.Id, project.LocalPath);
+        if (extracted.Count == 0)
+        {
+            return 0;
+        }
+
+        List<KnowledgeItem> existingItems = _knowledgeRepository.Find(k => k.ProjectId == project.Id);
+        int changes = 0;
+
+        foreach (KnowledgeItem candidate in extracted)
+        {
+            KnowledgeItem? existing = existingItems.FirstOrDefault(
+                item => item.Title.Equals(candidate.Title, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                _knowledgeRepository.Add(candidate);
+                existingItems.Add(candidate);
+                changes++;
+            }
+            else if (!string.Equals(existing.Content, candidate.Content, StringComparison.Ordinal)
+                || !string.Equals(existing.Category, candidate.Category, StringComparison.Ordinal))
+            {
+                existing.Category = candidate.Category;
+                existing.Content = candidate.Content;
+                _knowledgeRepository.Update(existing);
+                changes++;
+            }
+        }
+
+        return changes;
     }
 
     private void OnDeleteKnowledgeClick(object? sender, EventArgs e)
@@ -1494,12 +1630,14 @@ public class MainForm : XtraForm
             _detailGitHubLink.Text = "—";
             _detailGitHubLink.Appearance.ForeColor = UiTheme.TextMuted;
             _detailGitHubLink.Cursor = Cursors.Default;
+            _detailLocalPathValue.Text = "—";
         }
         else
         {
             _detailNameValue.Text = selected.Name;
             _detailDescriptionValue.Text = string.IsNullOrWhiteSpace(selected.Description) ? "Belirtilmemiş" : selected.Description;
             _detailTechnologiesValue.Text = string.IsNullOrWhiteSpace(selected.Technologies) ? "Belirtilmemiş" : selected.Technologies;
+            _detailLocalPathValue.Text = string.IsNullOrWhiteSpace(selected.LocalPath) ? "Belirtilmemiş" : selected.LocalPath;
 
             if (string.IsNullOrWhiteSpace(selected.GitHubUrl))
             {
@@ -1530,6 +1668,7 @@ public class MainForm : XtraForm
         _addKnowledgeButton.Enabled = hasProject;
         _editKnowledgeButton.Enabled = hasKnowledgeSelection;
         _deleteKnowledgeButton.Enabled = hasKnowledgeSelection;
+        _importFolderDocsButton.Enabled = hasProject && !string.IsNullOrWhiteSpace(selectedProject?.LocalPath);
 
         if (selectedItem is null)
         {

@@ -28,6 +28,11 @@ public class Project : BaseEntity
     public string? GitHubUrl { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional local folder or file path on the developer's computer.
+    /// </summary>
+    public string? LocalPath { get; set; }
+
+    /// <summary>
     /// Gets or sets the knowledge items belonging to this project.
     /// </summary>
     public List<KnowledgeItem> KnowledgeItems { get; set; } = new();
@@ -44,6 +49,7 @@ public class Project : BaseEntity
         Description = Description?.Trim() ?? string.Empty;
         Technologies = Technologies?.Trim() ?? string.Empty;
         GitHubUrl = string.IsNullOrWhiteSpace(GitHubUrl) ? null : GitHubUrl.Trim();
+        LocalPath = string.IsNullOrWhiteSpace(LocalPath) ? null : LocalPath.Trim();
 
         if (string.IsNullOrWhiteSpace(Name))
         {

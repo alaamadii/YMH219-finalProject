@@ -232,6 +232,7 @@ public class PdfService
             ("Açıklama", FallbackText(project.Description)),
             ("Teknolojiler", FallbackText(project.Technologies)),
             ("GitHub URL", FallbackText(project.GitHubUrl)),
+            ("Yerel Konum", FallbackText(project.LocalPath)),
             ("Oluşturulma (UTC)", project.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
             ("Rapor Tarihi (UTC)", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
         };

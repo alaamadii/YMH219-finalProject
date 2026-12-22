@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using ProjectBrainLite.Models;
@@ -163,6 +164,101 @@ public class AiServiceTests
             || unknownAnswer.Contains("yer almamaktadır", StringComparison.OrdinalIgnoreCase)
             || unknownAnswer.Contains("yok", StringComparison.OrdinalIgnoreCase),
             $"Expected model to acknowledge missing info, actual: {unknownAnswer}");
+    }
+
+    [Fact]
+    public void BuildUserPrompt_IncludesLocalProjectFilesAndSkipsSensitiveOrBuildFiles()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ProjectFileReaderTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        Directory.CreateDirectory(Path.Combine(tempDir, "bin"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "README.md"), "# Teyze Run\nOyun Unity ve C# ile geliştirildi.");
+            File.WriteAllText(Path.Combine(tempDir, "Player.cs"), "public class Player { public int Speed = 10; }");
+            File.WriteAllText(Path.Combine(tempDir, ".env"), "SECRET_KEY=SHOULD_NEVER_BE_SENT");
+            File.WriteAllText(Path.Combine(tempDir, "bin", "ignored.cs"), "SHOULD_IGNORE_BIN");
+
+            var project = new Project
+            {
+                Id = 1,
+                Name = "Teyze Run",
+                LocalPath = tempDir
+            };
+
+            string prompt = OllamaAiService.BuildUserPrompt(project, new List<KnowledgeItem>(), "Oyuncu hızı kaçtır?");
+
+            Assert.Contains("<YEREL_PROJE_DOSYALARI>", prompt);
+            Assert.Contains("README.md", prompt);
+            Assert.Contains("Oyun Unity ve C# ile geliştirildi.", prompt);
+            Assert.Contains("public int Speed = 10;", prompt);
+            Assert.DoesNotContain("SHOULD_NEVER_BE_SENT", prompt);
+            Assert.DoesNotContain("SHOULD_IGNORE_BIN", prompt);
+
+            List<KnowledgeItem> extracted = ProjectFileReader.ExtractKnowledgeItems(1, tempDir);
+            Assert.Single(extracted);
+            Assert.Equal("Kurulum", extracted[0].Category);
+            Assert.Contains("Oyun Unity ve C# ile geliştirildi.", extracted[0].Content);
+
+            (string desc, string tech) = ProjectFileReader.InspectProjectMetadata(tempDir);
+            Assert.Contains("Unity", desc);
+            Assert.Contains("C#", tech);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task GeminiService_ParsesResponseAndHandlesHttpErrorsWithoutExposingKey()
+    {
+        const string fakeKey = "TEST-KEY-DO-NOT-LEAK";
+        using var okClient = new HttpClient(new JsonStubHandler(
+            HttpStatusCode.OK,
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Veritabanı SQLite üzerindedir.\"}]}}]}"));
+        var okService = new GeminiAiService(fakeKey, "gemini-3.5-flash-lite", httpClient: okClient);
+
+        string answer = await okService.AskAsync(
+            new Project { Id = 1, Name = "Test" },
+            new List<KnowledgeItem>(),
+            "Veritabanı nedir?");
+
+        Assert.Equal("Veritabanı SQLite üzerindedir.", answer);
+
+        using var forbiddenClient = new HttpClient(new JsonStubHandler(HttpStatusCode.Forbidden, "{}"));
+        var forbiddenService = new GeminiAiService(fakeKey, "gemini-3.5-flash-lite", httpClient: forbiddenClient);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            forbiddenService.AskAsync(new Project { Id = 1, Name = "Test" }, new List<KnowledgeItem>(), "Test?"));
+
+        Assert.Contains("API anahtarı", ex.Message);
+        Assert.DoesNotContain(fakeKey, ex.Message);
+    }
+
+    private sealed class JsonStubHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _statusCode;
+        private readonly string _json;
+
+        public JsonStubHandler(HttpStatusCode statusCode, string json)
+        {
+            _statusCode = statusCode;
+            _json = json;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(_statusCode)
+            {
+                Content = new StringContent(_json, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
     }
 
     private sealed class SlowStubHandler : HttpMessageHandler

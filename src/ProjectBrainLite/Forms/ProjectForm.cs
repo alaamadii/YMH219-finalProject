@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using ProjectBrainLite.Models;
+using ProjectBrainLite.Services;
 
 namespace ProjectBrainLite.Forms;
 
@@ -17,6 +19,9 @@ public class ProjectForm : XtraForm
     private readonly MemoEdit _descriptionEdit;
     private readonly TextEdit _technologiesEdit;
     private readonly TextEdit _githubUrlEdit;
+    private readonly TextEdit _localPathEdit;
+    private readonly SimpleButton _browseFolderButton;
+    private readonly SimpleButton _browseFileButton;
     private readonly SimpleButton _saveButton;
     private readonly SimpleButton _cancelButton;
 
@@ -43,6 +48,7 @@ public class ProjectForm : XtraForm
                 Description = existingProject.Description,
                 Technologies = existingProject.Technologies,
                 GitHubUrl = existingProject.GitHubUrl,
+                LocalPath = existingProject.LocalPath,
                 CreatedAt = existingProject.CreatedAt
             }
             : new Project();
@@ -54,7 +60,7 @@ public class ProjectForm : XtraForm
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(580, 390);
+        ClientSize = new Size(620, 445);
         BackColor = UiTheme.SurfaceWhite;
 
         PanelControl banner = UiTheme.CreateDialogBanner(title, UiTheme.CreateIcon("doc", Color.White, 20));
@@ -72,13 +78,14 @@ public class ProjectForm : XtraForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 5,
+            RowCount = 6,
             BackColor = UiTheme.SurfaceWhite
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
@@ -121,11 +128,47 @@ public class ProjectForm : XtraForm
             Name = "txtProjectGitHubUrl",
             Dock = DockStyle.Fill,
             Text = _workingProject.GitHubUrl ?? string.Empty,
-            Margin = new Padding(0, 3, 0, 10)
+            Margin = new Padding(0, 3, 0, 7)
         };
         _githubUrlEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.5F);
         _githubUrlEdit.Properties.NullValuePrompt = "https://github.com/kullanici/proje";
         _githubUrlEdit.Properties.NullValuePromptShowForEmptyValue = true;
+
+        _localPathEdit = new TextEdit
+        {
+            Name = "txtProjectLocalPath",
+            Dock = DockStyle.Fill,
+            Text = _workingProject.LocalPath ?? string.Empty,
+            Margin = new Padding(0, 3, 6, 7)
+        };
+        _localPathEdit.Properties.Appearance.Font = new Font(UiTheme.FontFamilyName, 9.2F);
+        _localPathEdit.Properties.NullValuePrompt = "Bilgisayardan proje klasörü veya dosyası seçin...";
+        _localPathEdit.Properties.NullValuePromptShowForEmptyValue = true;
+
+        _browseFolderButton = UiTheme.CreateSecondaryButton("btnBrowseProjectFolder", "Klasör", 74);
+        _browseFolderButton.Height = 30;
+        _browseFolderButton.Margin = new Padding(0, 2, 6, 0);
+        _browseFolderButton.Click += OnBrowseFolderClick;
+
+        _browseFileButton = UiTheme.CreateSecondaryButton("btnBrowseProjectFile", "Dosya", 68);
+        _browseFileButton.Height = 30;
+        _browseFileButton.Margin = new Padding(0, 2, 0, 0);
+        _browseFileButton.Click += OnBrowseFileClick;
+
+        var pathRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = UiTheme.SurfaceWhite,
+            Margin = new Padding(0)
+        };
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathRow.Controls.Add(_localPathEdit, 0, 0);
+        pathRow.Controls.Add(_browseFolderButton, 1, 0);
+        pathRow.Controls.Add(_browseFileButton, 2, 0);
 
         _saveButton = UiTheme.CreatePrimaryButton(
             "btnSaveProject",
@@ -158,7 +201,9 @@ public class ProjectForm : XtraForm
         layout.Controls.Add(_technologiesEdit, 1, 2);
         layout.Controls.Add(UiTheme.CreateFieldLabel("GitHub URL"), 0, 3);
         layout.Controls.Add(_githubUrlEdit, 1, 3);
-        layout.Controls.Add(buttonPanel, 0, 4);
+        layout.Controls.Add(UiTheme.CreateFieldLabel("Proje Dosyası"), 0, 4);
+        layout.Controls.Add(pathRow, 1, 4);
+        layout.Controls.Add(buttonPanel, 0, 5);
         layout.SetColumnSpan(buttonPanel, 2);
 
         contentPanel.Controls.Add(layout);
@@ -180,6 +225,7 @@ public class ProjectForm : XtraForm
         _workingProject.Description = _descriptionEdit.Text;
         _workingProject.Technologies = _technologiesEdit.Text;
         _workingProject.GitHubUrl = _githubUrlEdit.Text;
+        _workingProject.LocalPath = _localPathEdit.Text;
 
         try
         {
@@ -191,6 +237,67 @@ public class ProjectForm : XtraForm
         {
             errorMessage = ex.Message;
             return false;
+        }
+    }
+
+    private void OnBrowseFolderClick(object? sender, EventArgs e)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = "Proje klasörünü seçin",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(_localPathEdit.Text) && Directory.Exists(_localPathEdit.Text))
+        {
+            dialog.SelectedPath = _localPathEdit.Text;
+        }
+
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            _localPathEdit.Text = dialog.SelectedPath;
+            if (string.IsNullOrWhiteSpace(_nameEdit.Text))
+            {
+                _nameEdit.Text = Path.GetFileName(dialog.SelectedPath.TrimEnd(Path.DirectorySeparatorChar));
+            }
+
+            (string detectedDescription, string detectedTechnologies) = ProjectFileReader.InspectProjectMetadata(dialog.SelectedPath);
+            if (string.IsNullOrWhiteSpace(_descriptionEdit.Text) && !string.IsNullOrWhiteSpace(detectedDescription))
+            {
+                _descriptionEdit.Text = detectedDescription;
+            }
+
+            if (string.IsNullOrWhiteSpace(_technologiesEdit.Text) && !string.IsNullOrWhiteSpace(detectedTechnologies))
+            {
+                _technologiesEdit.Text = detectedTechnologies;
+            }
+        }
+    }
+
+    private void OnBrowseFileClick(object? sender, EventArgs e)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Proje dosyasını seçin",
+            Filter = "Proje ve Metin Dosyaları (*.md;*.txt;*.cs;*.py;*.js;*.ts;*.json;*.xml;*.csproj;*.sln;*.html;*.sql)|*.md;*.txt;*.cs;*.py;*.js;*.ts;*.json;*.xml;*.csproj;*.sln;*.html;*.sql|Tüm Dosyalar (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (!string.IsNullOrWhiteSpace(_localPathEdit.Text))
+        {
+            string? initialDir = Directory.Exists(_localPathEdit.Text)
+                ? _localPathEdit.Text
+                : Path.GetDirectoryName(_localPathEdit.Text);
+            if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
+            {
+                dialog.InitialDirectory = initialDir;
+            }
+        }
+
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            _localPathEdit.Text = dialog.FileName;
         }
     }
 

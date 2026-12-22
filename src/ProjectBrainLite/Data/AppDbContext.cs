@@ -89,6 +89,9 @@ public class AppDbContext : DbContext
             entity.Property(p => p.GitHubUrl)
                 .IsRequired(false);
 
+            entity.Property(p => p.LocalPath)
+                .IsRequired(false);
+
             entity.Property(p => p.CreatedAt)
                 .IsRequired()
                 .HasConversion(utcDateTimeConverter);
