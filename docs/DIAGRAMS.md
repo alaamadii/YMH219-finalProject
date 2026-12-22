@@ -1,6 +1,6 @@
-# System diagrams (updated through Phase 3)
+# System diagrams (final implemented state)
 
-## ER (implemented in Phase 1)
+## ER
 ```mermaid
 erDiagram
  Projects ||--o{ KnowledgeItems : "contains (CASCADE DELETE)"
@@ -10,6 +10,7 @@ erDiagram
   string Description
   string Technologies
   string GitHubUrl
+  string LocalPath
   datetime CreatedAt "UTC"
  }
  KnowledgeItems {
@@ -22,7 +23,7 @@ erDiagram
  }
 ```
 
-## Class (implemented through Phase 3)
+## Class
 ```mermaid
 classDiagram
  class BaseEntity {
@@ -36,6 +37,7 @@ classDiagram
   +string Description
   +string Technologies
   +string GitHubUrl
+  +string LocalPath
   +List~KnowledgeItem~ KnowledgeItems
   +Validate()
   +IsValidHttpUrl(string) bool
@@ -70,7 +72,16 @@ classDiagram
  }
  class OllamaAiService {
   +BuildSystemPrompt() string
-  +BuildUserPrompt(Project, List~KnowledgeItem~, string) string
+  +BuildUserPrompt(Project, List~KnowledgeItem~, string, int) string
+ }
+ class GeminiAiService {
+  +TryLoadApiKey() string
+  +CreateDefaultService() IAiService
+ }
+ class ProjectFileReader {
+  +ReadProjectContext(string, int) string
+  +ExtractKnowledgeItems(int, string) List~KnowledgeItem~
+  +InspectProjectMetadata(string) Tuple
  }
  class PdfService {
   +ExportProjectToPdf(Project, List~KnowledgeItem~, string)
@@ -87,9 +98,13 @@ classDiagram
  Repository --> AppDbContext
  DatabaseInitializer --> AppDbContext
  IAiService <|.. OllamaAiService
+ IAiService <|.. GeminiAiService
+ OllamaAiService --> ProjectFileReader
+ GeminiAiService --> ProjectFileReader
  MainForm --> IRepository
  MainForm --> IAiService
  MainForm --> PdfService
+ MainForm --> ProjectFileReader
  MainForm --> ProjectForm : opens modal
  MainForm --> KnowledgeForm : opens modal
 ```
@@ -97,19 +112,19 @@ classDiagram
 ## Activity
 ```mermaid
 flowchart TD
- A[Launch & DatabaseInitializer.Initialize] --> B[Load MainForm & detect Ollama models]
+ A[Launch & DatabaseInitializer.Initialize] --> B[Load MainForm & detect AI models]
  B --> C{Action}
- C --> D[Projeler: Add/Edit/Delete via ProjectForm]
- C --> E[Proje Bilgileri: Select project & manage KnowledgeForm]
+ C --> D[Projeler: Add/Edit/Delete via ProjectForm + optional LocalPath]
+ C --> E[Proje Bilgileri: Select project, manage KnowledgeForm, or Klasorden Tara]
  C --> F[AI Asistan: Select project/model & ask question]
  C --> P[Projeler: Export PDF via SaveFileDialog]
  D --> G{Valid input?}
  E --> G
- G -->|Yes| H[Save via Repository & refresh grids/selectors]
+ G -->|Yes| H[Save via Repository, sync folder docs & refresh UI]
  G -->|No| I[Show Turkish validation warning]
- F --> J[Load selected project knowledge only]
- J --> K[Async HTTP POST to Ollama /api/chat]
- K --> L[Display Turkish answer or clear error]
+ F --> J[Load selected project knowledge + filtered local files]
+ J --> K[Async HTTP POST to Gemini API or Ollama]
+ K --> L[Display Turkish plain-text answer or clear error]
  P --> M[Build XtraReport & save Turkish PDF]
 ```
 
@@ -118,9 +133,9 @@ flowchart TD
 @startuml
 actor Developer
 rectangle ProjectBrainLite {
- usecase "Manage projects" as P
- usecase "Manage knowledge" as K
- usecase "Ask AI (Ollama)" as A
+ usecase "Manage projects & local folder link" as P
+ usecase "Manage knowledge & scan folder docs" as K
+ usecase "Ask AI (Gemini / Ollama)" as A
  usecase "Export PDF (XtraReports)" as R
 }
 Developer --> P
@@ -130,19 +145,22 @@ Developer --> R
 @enduml
 ```
 
-## Sequence (AI Q&A flow — implemented in Phase 3)
+## Sequence (AI Q&A flow)
 ```mermaid
 sequenceDiagram
  actor User
  participant UI as MainForm
  participant Repo as Repository~KnowledgeItem~
- participant AI as OllamaAiService
- participant LLM as Local Ollama (11434)
+ participant Reader as ProjectFileReader
+ participant AI as IAiService (Gemini / Ollama)
+ participant LLM as Gemini API / Local Ollama
  User->>UI: Select project, choose model, click Soru Sor
  UI->>Repo: Find(k => k.ProjectId == selectedProject.Id)
  Repo-->>UI: Selected project knowledge only
  UI->>AI: AskAsync(project, knowledge, question, ct)
- AI->>LLM: POST /api/chat (Turkish prompt + data block)
+ AI->>Reader: ReadProjectContext(project.LocalPath)
+ Reader-->>AI: Filtered docs & source context
+ AI->>LLM: HTTP POST (Turkish prompt + data block)
  LLM-->>AI: Grounded Turkish answer or HTTP/timeout error
  AI-->>UI: Result (discarded if project changed)
  UI-->>User: Display read-only answer or clear Turkish error
@@ -154,13 +172,15 @@ flowchart LR
  U[Developer] -->|1 Select / Ask / Export| F[MainForm]
  F -->|2 Repository CRUD| R[Repository]
  R -->|2.1 Short-lived context| D[(SQLite in LocalAppData)]
- F -->|3 AskAsync| A[OllamaAiService]
- A -->|3.1 HTTP localhost:11434| O[Ollama]
- O -->|3.2 JSON response| A
- A -->|4 Turkish answer| F
- F -->|5 ExportProjectToPdf| P[PdfService / XtraReports]
- P -->|5.1 Write .pdf| PDF[(PDF File)]
- F -->|6 Display result| U
+ F -->|3 Scan docs| FR[ProjectFileReader]
+ FR -->|3.1 Safe BFS read| FS[(Local Project Folder)]
+ F -->|4 AskAsync| A[GeminiAiService / OllamaAiService]
+ A -->|4.1 HTTPS / HTTP| O[Gemini API / Ollama]
+ O -->|4.2 JSON response| A
+ A -->|5 Turkish answer| F
+ F -->|6 ExportProjectToPdf| P[PdfService / XtraReports]
+ P -->|6.1 Write .pdf| PDF[(PDF File)]
+ F -->|7 Display result| U
 ```
 
 ## Gantt (relative hours)
@@ -174,8 +194,8 @@ gantt
  Data (Done) :done, b, after a, 90m
  UI (Done) :done, c, after b, 90m
  AI and PDF (Done) :done, d, after c, 90m
- Tests :e, after d, 60m
+ Verification (Done) :done, e, after d, 60m
  section Delivery
- Report :f, after e, 180m
- Installer :g, after f, 60m
+ Report (Done) :done, f, after e, 180m
+ Installer (Pending) :g, after f, 60m
 ```
