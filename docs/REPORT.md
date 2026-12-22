@@ -10,8 +10,8 @@
 **Ders:** YMH219 – Nesne Tabanlı Programlama  
 **Proje Başlığı:** Project Brain Lite — Yapay Zekâ Destekli Yazılım Projesi Bilgi ve Geliştirici Oryantasyon Sistemi  
 **Hazırlayan:** ALAA K M MADI  
-**Öğrenci Numarası:** *(Teslim öncesi öğrenci tarafından eklenecektir)*  
-**Ders Sorumlusu:** *(Teslim öncesi öğrenci tarafından eklenecektir)*  
+**Proje Yürütücüleri:** Dr. Öğr. Üyesi V. Cem BAYDOĞAN, Arş. Gör. Beyzanur DURMUŞ  
+**PDF Rapor Föyü:** [ProjectBrainLite-Rapor.pdf](ProjectBrainLite-Rapor.pdf)  
 **GitHub Deposu:** https://github.com/alaamadii/YMH219-finalProject  
 **Tarih:** Aralık 2026
 

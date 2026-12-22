@@ -11,9 +11,10 @@
 
 ## Rapor Föyü / Proje Final Raporu
 
-> **Bu dosya projenin resmi final raporu (rapor föyü) dosyasıdır:** **[docs/REPORT.md](docs/REPORT.md)**
+> **Bu dosya projenin resmi final raporu (PDF rapor föyü) dosyasıdır:** **[docs/ProjectBrainLite-Rapor.pdf](docs/ProjectBrainLite-Rapor.pdf)**  
+> *(Markdown sürümü: [docs/REPORT.md](docs/REPORT.md))*
 
-Projenin kapak bilgilerini, özetini, proje planını, GANT ve UML diyagramlarını, gerçek ekran görüntülerini, ER diyagramını, OOP eşleştirmesini, PDF rapor örneğini, test sonuçlarını, eksiklik analizini, kurulum adımlarını, sonuç bölümünü ve yapay zekâ desteği beyanını içeren tam akademik rapor föyü doğrudan **[docs/REPORT.md](docs/REPORT.md)** dosyasında yer almaktadır.
+Fırat Üniversitesi Teknoloji Fakültesi Yazılım Mühendisliği Bölümü **YMH219** resmi rapor şablonu temel alınarak hazırlanan 15 sayfalık tam akademik final raporu (kapak, önsöz, özet, içindekiler, GANT ve tüm 5 UML diyagramı, gerçek uygulama ekran görüntüleri, ER diyagramı, OOP eşleştirmesi, DevExpress XtraReports PDF çıktısı, 28/28 test sonuçları, eksiklik analizi, teslim/kurulum adımları, sonuç ve yapay zekâ beyanı) doğrudan **[docs/ProjectBrainLite-Rapor.pdf](docs/ProjectBrainLite-Rapor.pdf)** dosyasında yer almaktadır.
 
 ---
 
@@ -155,7 +156,8 @@ Veritabanı ilk çalıştırmada otomatik olarak `%LOCALAPPDATA%\ProjectBrainLit
 
 ## Tüm Dokümantasyon Dosyaları
 
-- **[Proje Final Raporu / Rapor Föyü](docs/REPORT.md)** *(Teslim raporu dosyası)*
+- **[Proje Final Raporu — Resmi PDF Rapor Föyü](docs/ProjectBrainLite-Rapor.pdf)** *(Teslim PDF raporu)*
+- [Proje Final Raporu (Markdown)](docs/REPORT.md)
 - [Teknik Şartname](docs/SPEC.md)
 - [Uygulama Planı ve Faz Durumu](docs/PLAN.md)
 - [Sistem Diyagramları (ER ve UML)](docs/DIAGRAMS.md)
